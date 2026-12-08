@@ -20,6 +20,7 @@
       SetOptions(), then StartFrame() until last_in_image is true, which
       completes one image. A feeder scan is one image per page: call
       StartFrame() again for the next, until a ``no-documents`` event.
+      When no more images are wanted, end the scan with Cancel().
 
       An application finds out whether the portal can be used by checking
       that the ``version`` property of this interface exists on
@@ -364,6 +365,9 @@
         the option's value itself, as SANE's ``SANE_ACTION_SET_AUTO``. It is
         only valid for options with the ``automatic`` capability. (D-Bus has
         no empty structure, so a vardict stands in for a "no value" marker.)
+        Between two images of a scan, this ends the scan, as Cancel() does, and
+        the next StartFrame() begins a new one.
+
         An invalid option or value fails the whole call with
         ``org.freedesktop.portal.Error.InvalidArgument`` and applies
         nothing after the failing entry. Fails with
@@ -445,7 +449,16 @@
 
         Call again after ``finished`` while ``last_in_image`` was false, for
         the next frame of the same image (for example separate red, green,
-        blue and infrared frames). Fails with
+        blue and infrared frames).
+
+        A scan begins with the first frame and stays open when a frame ends
+        with ``finished``, so that the pages of a feeder and both sides of a
+        sheet follow one another. End it with Cancel() when no more images are
+        wanted, also after the single image of a flatbed: until then the
+        scanner may keep its carriage, lamp or paper where the scan left
+        them. A ``no-documents``, ``cancelled`` or ``error`` event, an option
+        change between images and closing the session end the scan too.
+        Fails with
         ``org.freedesktop.portal.Error.Busy`` if a frame is in progress.
         Closing the pipe early cancels the frame, as does Cancel().
 
@@ -468,9 +481,13 @@
         @session_handle: An open scanner session
         @frame: The number of the frame to cancel, as StartFrame() returned it
 
-        Cancels the frame with that number. A ``cancelled`` FrameEvent
-        follows, unless the frame ended by itself first, which also ends it
-        with one event. Cancelling a frame that is over does nothing, and in
+        Cancels the frame with that number, and ends the scan. A ``cancelled``
+        FrameEvent follows, unless the frame ended by itself first, which also
+        ends it with one event.
+
+        Naming the last frame started after it has finished is how an
+        application says that the scan is over (SANE's ``sane_cancel``); no
+        event follows. Cancelling an earlier frame does nothing, and in
         particular does not cancel a frame that was started after it. A
         number that no StartFrame() returned fails with
         ``org.freedesktop.portal.Error.InvalidArgument``.

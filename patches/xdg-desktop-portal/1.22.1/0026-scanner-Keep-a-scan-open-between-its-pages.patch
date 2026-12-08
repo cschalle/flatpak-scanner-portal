@@ -1,0 +1,275 @@
+From 7d011a2a652fecfc66f8476ea1c7b025c1437b65 Mon Sep 17 00:00:00 2001
+From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
+Date: Tue, 8 Dec 2026 12:59:52 -0500
+Subject: [PATCH] scanner: Keep a scan open between its pages
+
+The helper called sane_cancel() before each frame and after each finished
+one. In SANE that ends the whole scan, so a backend that follows the
+standard drops the back of a duplex sheet or the rest of a feeder's stack.
+
+This commit keeps the scan open when a frame finishes, as SANE does. The
+application ends it with Cancel() on the last frame. The helper also ends
+it after no-documents, a cancel or an error, before an option change
+between images, and when the session closes. Buttons are read between
+images, not between the frames of one.
+
+Applications need to call Cancel() when they want no more images, also
+after the single image of a flatbed.
+---
+ data/org.freedesktop.portal.Scanner.xml | 25 +++++--
+ src/scanner-helper.c                    | 89 ++++++++++++++-----------
+ 2 files changed, 70 insertions(+), 44 deletions(-)
+
+diff --git a/data/org.freedesktop.portal.Scanner.xml b/data/org.freedesktop.portal.Scanner.xml
+index ed68d1f..2180428 100644
+--- a/data/org.freedesktop.portal.Scanner.xml
++++ b/data/org.freedesktop.portal.Scanner.xml
+@@ -20,6 +20,7 @@
+       SetOptions(), then StartFrame() until last_in_image is true, which
+       completes one image. A feeder scan is one image per page: call
+       StartFrame() again for the next, until a ``no-documents`` event.
++      When no more images are wanted, end the scan with Cancel().
+ 
+       An application finds out whether the portal can be used by checking
+       that the ``version`` property of this interface exists on
+@@ -364,6 +365,9 @@
+         the option's value itself, as SANE's ``SANE_ACTION_SET_AUTO``. It is
+         only valid for options with the ``automatic`` capability. (D-Bus has
+         no empty structure, so a vardict stands in for a "no value" marker.)
++        Between two images of a scan, this ends the scan, as Cancel() does, and
++        the next StartFrame() begins a new one.
++
+         An invalid option or value fails the whole call with
+         ``org.freedesktop.portal.Error.InvalidArgument`` and applies
+         nothing after the failing entry. Fails with
+@@ -445,7 +449,16 @@
+ 
+         Call again after ``finished`` while ``last_in_image`` was false, for
+         the next frame of the same image (for example separate red, green,
+-        blue and infrared frames). Fails with
++        blue and infrared frames).
++
++        A scan begins with the first frame and stays open when a frame ends
++        with ``finished``, so that the pages of a feeder and both sides of a
++        sheet follow one another. End it with Cancel() when no more images are
++        wanted, also after the single image of a flatbed: until then the
++        scanner may keep its carriage, lamp or paper where the scan left
++        them. A ``no-documents``, ``cancelled`` or ``error`` event, an option
++        change between images and closing the session end the scan too.
++        Fails with
+         ``org.freedesktop.portal.Error.Busy`` if a frame is in progress.
+         Closing the pipe early cancels the frame, as does Cancel().
+ 
+@@ -468,9 +481,13 @@
+         @session_handle: An open scanner session
+         @frame: The number of the frame to cancel, as StartFrame() returned it
+ 
+-        Cancels the frame with that number. A ``cancelled`` FrameEvent
+-        follows, unless the frame ended by itself first, which also ends it
+-        with one event. Cancelling a frame that is over does nothing, and in
++        Cancels the frame with that number, and ends the scan. A ``cancelled``
++        FrameEvent follows, unless the frame ended by itself first, which also
++        ends it with one event.
++
++        Naming the last frame started after it has finished is how an
++        application says that the scan is over (SANE's ``sane_cancel``); no
++        event follows. Cancelling an earlier frame does nothing, and in
+         particular does not cancel a frame that was started after it. A
+         number that no StartFrame() returned fails with
+         ``org.freedesktop.portal.Error.InvalidArgument``.
+diff --git a/src/scanner-helper.c b/src/scanner-helper.c
+index fd8c55a..8f17046 100644
+--- a/src/scanner-helper.c
++++ b/src/scanner-helper.c
+@@ -821,10 +821,13 @@ typedef struct
+   gint busy;        /* a frame is in progress; atomic */
+   gint cancel;      /* the frame in progress is to stop; atomic */
+   guint32 frames;   /* number of the last frame started */
+-  /* The last frame finished and was not the last of its scan, so the next one continues the scan:
+-   * SANE wants sane_start again with no sane_cancel in between, since a real driver starts the
+-   * scan over after a cancel. Only used while no frame is in progress, and by the frame's thread. */
+-  gboolean mid_scan;
++  /* As in SANE, a scan stays open from its first sane_start to sane_cancel: a feeder's pages, and
++   * the frames of one image, follow one another with no cancel in between, which on real hardware
++   * drops the back of a sheet or the rest of the stack. mid_image is that the last frame was not
++   * the last of its image. Both are only used while no frame is in progress, and by the frame's
++   * thread. */
++  gboolean scan_open;
++  gboolean mid_image;
+   GThread *thread;
+ } Session;
+ 
+@@ -923,20 +926,33 @@ send_event (guint32      frame,
+     g_variant_unref (g_variant_ref_sink (details));
+ }
+ 
++/* Ends the scan, if one is open. Not while a frame is in progress, except from its thread. */
++static void
++end_scan (Session *session)
++{
++  if (!session->scan_open)
++    return;
++
++  sane_cancel (session->handle);
++  session->scan_open = FALSE;
++  session->mid_image = FALSE;
++}
++
+ /* Ends a frame. The pipe is closed first so that the application sees the end of the data, and the
+  * frame slot is freed before the event, so that the application can start the next frame from its
+  * handler for it. */
+ static void
+ finish_frame (FrameJob   *job,
+               const char *state,
+-              GVariant   *details,
+-              gboolean    more_frames)
++              GVariant   *details)
+ {
+   Session *session = job->session;
+ 
+   close (job->out_fd);
+   job->out_fd = -1;
+-  session->mid_scan = more_frames;
++  /* Only a frame that finished leaves the scan open for the next */
++  if (strcmp (state, "finished") != 0)
++    end_scan (session);
+   g_atomic_int_set (&session->busy, 0);
+ 
+   send_event (job->frame, state, details);
+@@ -1030,19 +1046,17 @@ frame_thread (gpointer data)
+   gint64 written = 0;
+   int flags;
+ 
+-  /* A new scan: clear anything left over */
+-  if (!session->mid_scan)
+-    sane_cancel (handle);
+-
+   status = sane_start (handle);
++  /* A sane_start that fails needs a sane_cancel too, which finish_frame does */
++  session->scan_open = TRUE;
+   if (status != SANE_STATUS_GOOD)
+     {
+       if (status == SANE_STATUS_NO_DOCS)
+-        finish_frame (job, "no-documents", NULL, FALSE);
++        finish_frame (job, "no-documents", NULL);
+       else if (status == SANE_STATUS_CANCELLED)
+-        finish_frame (job, "cancelled", NULL, FALSE);
++        finish_frame (job, "cancelled", NULL);
+       else
+-        finish_frame (job, "error", error_details (status, sane_strstatus (status)), FALSE);
++        finish_frame (job, "error", error_details (status, sane_strstatus (status)));
+       goto out;
+     }
+ 
+@@ -1050,11 +1064,9 @@ frame_thread (gpointer data)
+   format = status == SANE_STATUS_GOOD ? frame_format_name (params.format) : NULL;
+   if (status != SANE_STATUS_GOOD || format == NULL)
+     {
+-      sane_cancel (handle);
+       finish_frame (job, "error",
+                     error_details (status, status != SANE_STATUS_GOOD ? sane_strstatus (status)
+-                                                                      : "The scanner's frame format is not supported"),
+-                    FALSE);
++                                                                      : "The scanner's frame format is not supported"));
+       goto out;
+     }
+ 
+@@ -1070,8 +1082,7 @@ frame_thread (gpointer data)
+ 
+       if (g_atomic_int_get (&session->cancel))
+         {
+-          sane_cancel (handle);
+-          finish_frame (job, "cancelled", NULL, FALSE);
++          finish_frame (job, "cancelled", NULL);
+           break;
+         }
+ 
+@@ -1080,8 +1091,7 @@ frame_thread (gpointer data)
+       if ((status == SANE_STATUS_GOOD || status == SANE_STATUS_EOF) && length > 0 &&
+           !write_all_cancellable (session, job->out_fd, buffer, length))
+         {
+-          sane_cancel (handle);
+-          finish_frame (job, "cancelled", NULL, FALSE);
++          finish_frame (job, "cancelled", NULL);
+           break;
+         }
+ 
+@@ -1095,27 +1105,24 @@ frame_thread (gpointer data)
+           if (g_atomic_int_get (&session->cancel) &&
+               (params.lines < 0 || written < (gint64) params.bytes_per_line * params.lines))
+             {
+-              sane_cancel (handle);
+-              finish_frame (job, "cancelled", NULL, FALSE);
++              finish_frame (job, "cancelled", NULL);
+               break;
+             }
+ 
+-          if (params.last_frame)
+-            sane_cancel (handle);
+-          finish_frame (job, "finished", NULL, !params.last_frame);
++          session->mid_image = !params.last_frame;
++          finish_frame (job, "finished", NULL);
+           break;
+         }
+ 
+       if (status == SANE_STATUS_CANCELLED)
+         {
+-          finish_frame (job, "cancelled", NULL, FALSE);
++          finish_frame (job, "cancelled", NULL);
+           break;
+         }
+ 
+       if (status != SANE_STATUS_GOOD)
+         {
+-          sane_cancel (handle);
+-          finish_frame (job, "error", error_details (status, sane_strstatus (status)), FALSE);
++          finish_frame (job, "error", error_details (status, sane_strstatus (status)));
+           break;
+         }
+     }
+@@ -1436,7 +1443,7 @@ run_session (const char *name,
+             continue;
+           if (ready == 0)
+             {
+-              if (g_atomic_int_get (&session.busy) == 0 && !session.mid_scan)
++              if (g_atomic_int_get (&session.busy) == 0 && !session.mid_image)
+                 buttons_poll (&buttons, handle);
+               continue;
+             }
+@@ -1480,17 +1487,14 @@ run_session (const char *name,
+               continue;
+             }
+ 
++          /* The frame's thread ends with a cancelled event, before the reply */
+           if (busy)
+-            {
+-              /* The frame's thread ends with a cancelled event, before the reply */
+-              cancel_frame (&session);
+-            }
+-          else
+-            {
+-              /* Between the frames of a scan this gives the scan up */
+-              sane_cancel (handle);
+-              session.mid_scan = FALSE;
+-            }
++            cancel_frame (&session);
++
++          /* Between frames this is how the application says that the scan is over. It also
++           * covers a frame that finished just as it was cancelled. */
++          if (g_atomic_int_get (&session.busy) == 0)
++            end_scan (&session);
+           send_reply (serial, TRUE, g_variant_new_string (""));
+         }
+       else if (strcmp (method, "start_frame") == 0)
+@@ -1541,6 +1545,11 @@ run_session (const char *name,
+           g_autofree char *message = NULL;
+           GVariant *result = NULL;
+ 
++          /* A backend need not let options change while a scan is open. Between the images of a
++           * scan that ends it, and between the frames of one image it is left to the backend. */
++          if (!session.mid_image)
++            end_scan (&session);
++
+           if (g_variant_is_of_type (args, G_VARIANT_TYPE ("a(sv)")))
+             result = handle_set_options (handle, args, &kind, &message);
+           else
