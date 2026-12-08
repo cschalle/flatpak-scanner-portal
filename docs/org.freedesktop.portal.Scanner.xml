@@ -245,7 +245,11 @@
         * ``error`` (``s``)
 
           ``busy`` if another application, or another session, has the
-          scanner, and ``failed`` if it is gone or could not be opened.
+          scanner, ``unavailable`` if it is gone or no driver can drive it,
+          ``access-denied`` if the host is not allowed to use it,
+          ``io-error`` if talking to it failed, and ``failed`` for anything
+          else. New values may be added; treat one you do not know as
+          ``failed``.
 
         * ``message`` (``s``)
 
@@ -520,8 +524,24 @@
         ``finished``: all data was written. ``cancelled``: the frame was
         cancelled. ``no-documents``: the feeder or film holder is empty or
         the carriage needs the user (the application may prompt and call
-        StartFrame() again). ``error``: details ``message`` (``s``) and
-        ``code`` (``s``, a D-Bus error name).
+        StartFrame() again). ``error``: the frame failed, with these details:
+
+        * ``error`` (``s``)
+
+          Why: ``jammed`` (paper jam), ``cover-open``, ``io-error`` (talking
+          to the scanner failed), ``busy``, ``access-denied``, ``invalid``
+          (the scanner cannot scan with these options, or is gone), or
+          ``failed`` for anything else. New values may be added; treat one you
+          do not know as ``failed``.
+
+        * ``message`` (``s``)
+
+          Text for a log. It is not for the user.
+
+        * ``code`` (``s``)
+
+          A D-Bus error name: ``org.freedesktop.portal.Error.NotAllowed``,
+          ``InvalidArgument`` or ``Failed``. ``error`` says more.
     -->
     <signal name="FrameEvent">
       <arg type="o" name="session_handle" direction="out"/>

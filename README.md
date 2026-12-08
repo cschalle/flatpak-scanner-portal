@@ -35,6 +35,7 @@ patches for the three portals. The applications that use it are separate project
 | `tests/run-scenarios.sh` | The checks against the test double in Rust |
 | `tests/run-scenarios-c-frontend.sh` | The checks against the frontend in C |
 | `tests/batch.py`, `run-batch-c-frontend.sh`, `fakefeed/` | A scan of several pages is not cancelled between them, and ends when the application says so, against a fake duplex feeder that loses its stack when cancelled |
+| `tests/errors.py`, `run-errors-c-frontend.sh` | A failed frame and a failed `OpenScanner` say why: a paper jam, an open cover, an I/O error and so on, with the fake feeder made to fail |
 | `tests/duplicates.py`, `run-duplicates-c-frontend.sh` | A scanner found by two drivers is one entry. Ties between drivers go by name, a driver the table names comes first, and a second driver is tried only after one that says it does not drive the scanner, not after an I/O error |
 | `tests/buttons.py`, `run-buttons-c-frontend.sh`, `fakebtn/` | A scanner's buttons reach the application as ButtonEvent, against a fake SANE backend whose buttons the test presses |
 | `tests/stable-ids.py`, `run-stable-ids-c-frontend.sh`, `stable-ids-helper.py` | A USB scanner's id is the same after a replug when it has a usable serial number or a port, `persistent` says so, and every driver gives the same id |
@@ -67,7 +68,7 @@ patches:
 
 | Package | `<release>/` | `main/` |
 |---|---|---|
-| xdg-desktop-portal | 1.22.1 (26 patches) | main (26) |
+| xdg-desktop-portal | 1.22.1 (27 patches) | main (27) |
 | xdg-desktop-portal-gnome | 50.0 (6) | main (6) |
 | xdg-desktop-portal-gtk | 1.15.3 (4) | main (4) |
 
@@ -95,6 +96,7 @@ backend. Neither of them touches a real scanner or your session bus.
 
     # the feeder, the drivers and the buttons, against the frontend in C
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-batch-c-frontend.sh
+    XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-errors-c-frontend.sh
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-duplicates-c-frontend.sh
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-buttons-c-frontend.sh
 

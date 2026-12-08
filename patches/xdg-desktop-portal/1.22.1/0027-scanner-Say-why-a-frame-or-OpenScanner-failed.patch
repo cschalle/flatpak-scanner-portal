@@ -1,0 +1,190 @@
+From 3e19579bf28767a498041e764da33f772960e4ac Mon Sep 17 00:00:00 2001
+From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
+Date: Tue, 8 Dec 2026 12:59:52 -0500
+Subject: [PATCH] scanner: Say why a frame or OpenScanner failed
+
+A failed frame carried only a D-Bus error name, so an application could
+not tell a paper jam from an open cover or a failing connection, and had
+nothing useful to tell the user.
+
+This commit adds error to the details of an error FrameEvent: jammed,
+cover-open, io-error, busy, access-denied, invalid or failed. The code key
+stays. A failed OpenScanner can say unavailable, access-denied and
+io-error besides busy and failed. A scanner that is not found is now
+unavailable.
+---
+ data/org.freedesktop.portal.Scanner.xml | 26 ++++++++++++++++++++++---
+ src/scanner-helper.c                    | 20 +++++++++++++++++++
+ src/scanner.c                           | 21 ++++++++++++++++----
+ 3 files changed, 60 insertions(+), 7 deletions(-)
+
+diff --git a/data/org.freedesktop.portal.Scanner.xml b/data/org.freedesktop.portal.Scanner.xml
+index 2180428..1a5f7ca 100644
+--- a/data/org.freedesktop.portal.Scanner.xml
++++ b/data/org.freedesktop.portal.Scanner.xml
+@@ -245,7 +245,11 @@
+         * ``error`` (``s``)
+ 
+           ``busy`` if another application, or another session, has the
+-          scanner, and ``failed`` if it is gone or could not be opened.
++          scanner, ``unavailable`` if it is gone or no driver can drive it,
++          ``access-denied`` if the host is not allowed to use it,
++          ``io-error`` if talking to it failed, and ``failed`` for anything
++          else. New values may be added; treat one you do not know as
++          ``failed``.
+ 
+         * ``message`` (``s``)
+ 
+@@ -520,8 +524,24 @@
+         ``finished``: all data was written. ``cancelled``: the frame was
+         cancelled. ``no-documents``: the feeder or film holder is empty or
+         the carriage needs the user (the application may prompt and call
+-        StartFrame() again). ``error``: details ``message`` (``s``) and
+-        ``code`` (``s``, a D-Bus error name).
++        StartFrame() again). ``error``: the frame failed, with these details:
++
++        * ``error`` (``s``)
++
++          Why: ``jammed`` (paper jam), ``cover-open``, ``io-error`` (talking
++          to the scanner failed), ``busy``, ``access-denied``, ``invalid``
++          (the scanner cannot scan with these options, or is gone), or
++          ``failed`` for anything else. New values may be added; treat one you
++          do not know as ``failed``.
++
++        * ``message`` (``s``)
++
++          Text for a log. It is not for the user.
++
++        * ``code`` (``s``)
++
++          A D-Bus error name: ``org.freedesktop.portal.Error.NotAllowed``,
++          ``InvalidArgument`` or ``Failed``. ``error`` says more.
+     -->
+     <signal name="FrameEvent">
+       <arg type="o" name="session_handle" direction="out"/>
+diff --git a/src/scanner-helper.c b/src/scanner-helper.c
+index 8f17046..287d296 100644
+--- a/src/scanner-helper.c
++++ b/src/scanner-helper.c
+@@ -896,6 +896,23 @@ status_error_name (SANE_Status status)
+   return "org.freedesktop.portal.Error.Failed";
+ }
+ 
++/* Why, in the words of the `error` key of an error event, so that an application can tell the user
++ * what to do about it */
++static const char *
++status_error_word (SANE_Status status)
++{
++  switch ((int) status)
++    {
++    case SANE_STATUS_JAMMED: return "jammed";
++    case SANE_STATUS_COVER_OPEN: return "cover-open";
++    case SANE_STATUS_IO_ERROR: return "io-error";
++    case SANE_STATUS_DEVICE_BUSY: return "busy";
++    case SANE_STATUS_ACCESS_DENIED: return "access-denied";
++    case SANE_STATUS_INVAL: return "invalid";
++    default: return "failed";
++    }
++}
++
+ static void
+ send_event (guint32      frame,
+             const char  *state,
+@@ -965,6 +982,7 @@ error_details (SANE_Status  status,
+   GVariantBuilder builder;
+ 
+   g_variant_builder_init (&builder, G_VARIANT_TYPE_VARDICT);
++  g_variant_builder_add (&builder, "{sv}", "error", g_variant_new_string (status_error_word (status)));
+   g_variant_builder_add (&builder, "{sv}", "code", g_variant_new_string (status_error_name (status)));
+   g_variant_builder_add (&builder, "{sv}", "message", g_variant_new_string (message));
+ 
+@@ -1374,6 +1392,8 @@ open_failure_kind (SANE_Status status)
+     return "busy";
+   if (status == SANE_STATUS_ACCESS_DENIED)
+     return "denied";
++  if (status == SANE_STATUS_IO_ERROR)
++    return "io-error";
+   if (status == SANE_STATUS_INVAL || status == SANE_STATUS_UNSUPPORTED)
+     return "unsupported";
+ 
+diff --git a/src/scanner.c b/src/scanner.c
+index 3ea174d..169957e 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -2247,6 +2247,7 @@ static gboolean
+ scanner_session_open (XdpScannerSession  *self,
+                       const char         *sane_name,
+                       gboolean           *try_next,
++                      const char        **why,
+                       GError            **error)
+ {
+   g_autoptr(GSubprocessLauncher) launcher = NULL;
+@@ -2262,6 +2263,7 @@ scanner_session_open (XdpScannerSession  *self,
+ 
+   /* Another driver may try only when this one has said that it does not drive the scanner */
+   *try_next = FALSE;
++  *why = "failed";
+ 
+   if (helper_path == NULL)
+     helper_path = LIBEXECDIR "/xdg-desktop-portal-scanner-helper";
+@@ -2326,6 +2328,14 @@ scanner_session_open (XdpScannerSession  *self,
+                                                   : XDG_DESKTOP_PORTAL_ERROR_FAILED,
+                    "Could not open the scanner: %s", message ? message : "unknown error");
+       *try_next = g_strcmp0 (kind, "unsupported") == 0;
++      if (g_strcmp0 (kind, "busy") == 0)
++        *why = "busy";
++      else if (g_strcmp0 (kind, "denied") == 0)
++        *why = "access-denied";
++      else if (g_strcmp0 (kind, "io-error") == 0)
++        *why = "io-error";
++      else if (*try_next)
++        *why = "unavailable";
+       g_subprocess_force_exit (helper);
+       close (fds[0]);
+       return FALSE;
+@@ -2362,7 +2372,8 @@ sender_is_on_bus (GDBusConnection *connection,
+ }
+ 
+ /* What an OpenScanner Response says when it was not a success: the response code is `other`, and
+- * `error` says why, in the words of the portal's errors, so that Busy can be told from a failure. */
++ * `error` says why, with the values of the OpenScanner documentation, so that an application can
++ * tell a busy scanner from one that is gone. */
+ static GVariant *
+ open_scanner_failure (const char *error,
+                       const char *message)
+@@ -2451,7 +2462,7 @@ open_scanner_run (XdpScanner      *self,
+   if (device == NULL || device->sane_name == NULL)
+     {
+       open_scanner_respond (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
+-                            open_scanner_failure ("failed", "The scanner is not available"));
++                            open_scanner_failure ("unavailable", "The scanner is not available"));
+       return;
+     }
+ 
+@@ -2483,6 +2494,7 @@ open_scanner_run (XdpScanner      *self,
+   {
+     guint n_names = device->candidates != NULL ? device->candidates->len : 1;
+     gboolean opened = FALSE;
++    const char *why = "failed";
+ 
+     for (guint i = 0; i < n_names && !opened; i++)
+       {
+@@ -2491,7 +2503,7 @@ open_scanner_run (XdpScanner      *self,
+         gboolean try_next = FALSE;
+ 
+         g_clear_error (&error);
+-        opened = scanner_session_open (session, name, &try_next, &error);
++        opened = scanner_session_open (session, name, &try_next, &why, &error);
+         if (opened)
+           break;
+         if (try_next && i + 1 < n_names)
+@@ -2503,7 +2515,8 @@ open_scanner_run (XdpScanner      *self,
+     if (!opened)
+       {
+         /* Never exported or registered; closing releases the lock and the object path */
+-        open_scanner_fail (request, error);
++        open_scanner_respond (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
++                              open_scanner_failure (why, error->message));
+         xdp_session_close (XDP_SESSION (session), FALSE);
+         return;
+       }

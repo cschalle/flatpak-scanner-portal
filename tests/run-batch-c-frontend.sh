@@ -46,5 +46,5 @@ PORTAL
         --method org.freedesktop.DBus.NameHasOwner org.freedesktop.portal.Desktop 2>/dev/null | grep -q true && break
     sleep 0.1
   done
-  python3 "$here/batch.py" || { echo "--- frontend log"; tail -20 "$tmp/frontend.log"; exit 1; }
+  python3 "$here/${XDP_TEST:-batch}.py" || { echo "--- frontend log"; tail -20 "$tmp/frontend.log"; exit 1; }
 '
