@@ -1,4 +1,4 @@
-From dbfb7af4aa7763d0e11a138b7875a831e6eb8867 Mon Sep 17 00:00:00 2001
+From 171453cdc568405677ac81e00c8b5f738df2e9fd Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Wed, 28 Oct 2026 15:24:30 -0400
 Subject: [PATCH] scanner: Leave CreateSession and ScannerEvents out of the

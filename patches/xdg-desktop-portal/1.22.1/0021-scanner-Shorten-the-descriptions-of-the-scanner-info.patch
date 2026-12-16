@@ -1,4 +1,4 @@
-From 672970bcf4ba920c70dfe013423b2c14a6b5af09 Mon Sep 17 00:00:00 2001
+From 952ff996492b55f7674458bc9e5eb231a307ae98 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Wed, 28 Oct 2026 15:24:53 -0400
 Subject: [PATCH] scanner: Shorten the descriptions of the scanner information

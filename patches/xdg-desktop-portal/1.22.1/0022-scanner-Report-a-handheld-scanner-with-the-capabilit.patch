@@ -1,4 +1,4 @@
-From 84aeae765694d7b22646862802b851bdf2f9bf5b Mon Sep 17 00:00:00 2001
+From ae73daba6bd602da1bb169c85b35927bdb3307b8 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Thu, 29 Oct 2026 19:02:03 -0400
 Subject: [PATCH] scanner: Report a handheld scanner with the capability
@@ -61,10 +61,10 @@ index 2ec7e40..50c2da4 100644
  
    return (const char **) g_ptr_array_free (caps, FALSE);
 diff --git a/src/scanner.c b/src/scanner.c
-index 7f2be95..d54d144 100644
+index 6e8e5fd..06ad772 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -532,9 +532,11 @@ scanner_device_new_from_helper (const char *id,
+@@ -534,9 +534,11 @@ scanner_device_new_from_helper (const char *id,
        g_free (hints);
      }
  
@@ -78,6 +78,3 @@ index 7f2be95..d54d144 100644
        !g_ptr_array_find_with_equal_func (caps, "flatbed", g_str_equal, NULL) &&
        !g_ptr_array_find_with_equal_func (caps, "feeder", g_str_equal, NULL))
      g_ptr_array_add (caps, g_strdup ("flatbed"));
--- 
-2.56.0
-

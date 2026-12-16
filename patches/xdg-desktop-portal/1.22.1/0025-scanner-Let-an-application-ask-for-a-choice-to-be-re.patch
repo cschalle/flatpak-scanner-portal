@@ -1,4 +1,4 @@
-From ac94e8b07ff4b8327221130bc02cb3b5943b752b Mon Sep 17 00:00:00 2001
+From 6b5a4c527f6f902c6744c1034289bab829a48ad2 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Mon, 16 Nov 2026 15:42:18 -0500
 Subject: [PATCH] scanner: Let an application ask for a choice to be
@@ -110,7 +110,7 @@ index 868c696..ed68d1f 100644
      <method name="SelectScanners">
        <arg type="s" name="parent_window" direction="in"/>
 diff --git a/src/scanner.c b/src/scanner.c
-index 43769ec..3ea174d 100644
+index 6f86f5a..e775dcc 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -22,6 +22,7 @@
@@ -150,7 +150,7 @@ index 43769ec..3ea174d 100644
  /* ---- The scanners the host has ----
   *
   * One entry per scanner: an opaque id and the information vardict that ListScanners returns,
-@@ -1345,6 +1368,15 @@ handle_list_scanners (XdpDbusScanner         *object,
+@@ -1347,6 +1370,15 @@ handle_list_scanners (XdpDbusScanner         *object,
    has_grants = g_hash_table_size (grants) > 0;
    g_mutex_unlock (&self->mutex);
  
@@ -166,7 +166,7 @@ index 43769ec..3ea174d 100644
    if (has_grants)
      devices = scanner_enumerate (self, SCANNER_CACHE_SECONDS);
    else
-@@ -1358,7 +1390,7 @@ handle_list_scanners (XdpDbusScanner         *object,
+@@ -1360,7 +1392,7 @@ handle_list_scanners (XdpDbusScanner         *object,
      {
        ScannerDevice *device = g_ptr_array_index (devices, i);
  
@@ -175,7 +175,7 @@ index 43769ec..3ea174d 100644
          g_variant_builder_add_value (&scanners_builder, scanner_device_to_variant (device));
      }
    g_mutex_unlock (&self->mutex);
-@@ -1375,6 +1407,7 @@ typedef struct
+@@ -1377,6 +1409,7 @@ typedef struct
  {
    XdpScanner *scanner;
    gboolean multiple;
@@ -183,7 +183,7 @@ index 43769ec..3ea174d 100644
    GHashTable *candidates; /* id → GVariant (s, a{sv}) */
    GStrv required;         /* the capabilities asked for: a scanner has all of them */
    GStrv any;              /* the capabilities asked for: a scanner has at least one of them */
-@@ -1425,6 +1458,8 @@ select_scanners_cb (GObject      *source_object,
+@@ -1427,6 +1460,8 @@ select_scanners_cb (GObject      *source_object,
    SelectData *data;
    GHashTable *grants;
    guint response = XDG_DESKTOP_PORTAL_RESPONSE_OTHER;
@@ -192,7 +192,7 @@ index 43769ec..3ea174d 100644
    guint n_chosen = 0;
  
    REQUEST_AUTOLOCK (request);
-@@ -1457,6 +1492,12 @@ select_scanners_cb (GObject      *source_object,
+@@ -1459,6 +1494,12 @@ select_scanners_cb (GObject      *source_object,
        goto out;
      }
  
@@ -205,7 +205,7 @@ index 43769ec..3ea174d 100644
    g_mutex_lock (&self->mutex);
    grants = scanner_grants_from_app_info (request->app_info);
  
-@@ -1470,6 +1511,17 @@ select_scanners_cb (GObject      *source_object,
+@@ -1472,6 +1513,17 @@ select_scanners_cb (GObject      *source_object,
          continue;
  
        g_hash_table_add (grants, g_strdup (ids[i]));
@@ -223,7 +223,7 @@ index 43769ec..3ea174d 100644
        /* The dialog was offered the entry of the driver that answered first. Once the search is over
         * the merged one is known, whose backend is the driver that will open the scanner. */
        {
-@@ -1486,13 +1538,22 @@ select_scanners_cb (GObject      *source_object,
+@@ -1488,13 +1540,22 @@ select_scanners_cb (GObject      *source_object,
             xdp_app_info_get_id (request->app_info), g_hash_table_size (grants));
    g_mutex_unlock (&self->mutex);
  
@@ -248,7 +248,7 @@ index 43769ec..3ea174d 100644
    else
      g_variant_builder_clear (&chosen_builder);
  
-@@ -1769,11 +1830,13 @@ handle_select_scanners (XdpDbusScanner         *object,
+@@ -1771,11 +1832,13 @@ handle_select_scanners (XdpDbusScanner         *object,
    XdpRequest *request;
    GVariant *offered;
    gboolean multiple = FALSE;
@@ -262,7 +262,7 @@ index 43769ec..3ea174d 100644
      { "accept_label", G_VARIANT_TYPE_STRING, NULL },
      { "title", G_VARIANT_TYPE_STRING, NULL },
      { "required_capabilities", G_VARIANT_TYPE_STRING_ARRAY, validate_required_capabilities },
-@@ -1798,6 +1861,17 @@ handle_select_scanners (XdpDbusScanner         *object,
+@@ -1800,6 +1863,17 @@ handle_select_scanners (XdpDbusScanner         *object,
    filtered_options = g_variant_ref_sink (g_variant_builder_end (&options_builder));
  
    g_variant_lookup (filtered_options, "multiple", "b", &multiple);
@@ -280,7 +280,7 @@ index 43769ec..3ea174d 100644
    g_variant_lookup (filtered_options, "required_capabilities", "^a&s", &required);
    g_variant_lookup (filtered_options, "any_capabilities", "^a&s", &any);
  
-@@ -1806,6 +1880,7 @@ handle_select_scanners (XdpDbusScanner         *object,
+@@ -1808,6 +1882,7 @@ handle_select_scanners (XdpDbusScanner         *object,
    data = g_new0 (SelectData, 1);
    data->scanner = g_object_ref (self);
    data->multiple = multiple;
@@ -288,7 +288,7 @@ index 43769ec..3ea174d 100644
    data->required = g_strdupv ((char **) required);
    data->any = g_strdupv ((char **) any);
    data->cancellable = g_cancellable_new ();
-@@ -2526,7 +2601,7 @@ handle_open_scanner (XdpDbusScanner         *object,
+@@ -2528,7 +2603,7 @@ handle_open_scanner (XdpDbusScanner         *object,
    token_copy = g_strdup (token != NULL ? token : "t");
  
    g_mutex_lock (&self->mutex);

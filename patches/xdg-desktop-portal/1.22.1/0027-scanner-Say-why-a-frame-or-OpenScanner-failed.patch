@@ -1,4 +1,4 @@
-From 3e19579bf28767a498041e764da33f772960e4ac Mon Sep 17 00:00:00 2001
+From b0c4935173714cd7a60c624cf7cc35287adf74b0 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Tue, 8 Dec 2026 12:59:52 -0500
 Subject: [PATCH] scanner: Say why a frame or OpenScanner failed
@@ -108,10 +108,10 @@ index 8f17046..287d296 100644
      return "unsupported";
  
 diff --git a/src/scanner.c b/src/scanner.c
-index 3ea174d..169957e 100644
+index e775dcc..b6af1c9 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -2247,6 +2247,7 @@ static gboolean
+@@ -2249,6 +2249,7 @@ static gboolean
  scanner_session_open (XdpScannerSession  *self,
                        const char         *sane_name,
                        gboolean           *try_next,
@@ -119,7 +119,7 @@ index 3ea174d..169957e 100644
                        GError            **error)
  {
    g_autoptr(GSubprocessLauncher) launcher = NULL;
-@@ -2262,6 +2263,7 @@ scanner_session_open (XdpScannerSession  *self,
+@@ -2264,6 +2265,7 @@ scanner_session_open (XdpScannerSession  *self,
  
    /* Another driver may try only when this one has said that it does not drive the scanner */
    *try_next = FALSE;
@@ -127,7 +127,7 @@ index 3ea174d..169957e 100644
  
    if (helper_path == NULL)
      helper_path = LIBEXECDIR "/xdg-desktop-portal-scanner-helper";
-@@ -2326,6 +2328,14 @@ scanner_session_open (XdpScannerSession  *self,
+@@ -2328,6 +2330,14 @@ scanner_session_open (XdpScannerSession  *self,
                                                    : XDG_DESKTOP_PORTAL_ERROR_FAILED,
                     "Could not open the scanner: %s", message ? message : "unknown error");
        *try_next = g_strcmp0 (kind, "unsupported") == 0;
@@ -142,7 +142,7 @@ index 3ea174d..169957e 100644
        g_subprocess_force_exit (helper);
        close (fds[0]);
        return FALSE;
-@@ -2362,7 +2372,8 @@ sender_is_on_bus (GDBusConnection *connection,
+@@ -2364,7 +2374,8 @@ sender_is_on_bus (GDBusConnection *connection,
  }
  
  /* What an OpenScanner Response says when it was not a success: the response code is `other`, and
@@ -152,7 +152,7 @@ index 3ea174d..169957e 100644
  static GVariant *
  open_scanner_failure (const char *error,
                        const char *message)
-@@ -2451,7 +2462,7 @@ open_scanner_run (XdpScanner      *self,
+@@ -2453,7 +2464,7 @@ open_scanner_run (XdpScanner      *self,
    if (device == NULL || device->sane_name == NULL)
      {
        open_scanner_respond (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
@@ -161,7 +161,7 @@ index 3ea174d..169957e 100644
        return;
      }
  
-@@ -2483,6 +2494,7 @@ open_scanner_run (XdpScanner      *self,
+@@ -2485,6 +2496,7 @@ open_scanner_run (XdpScanner      *self,
    {
      guint n_names = device->candidates != NULL ? device->candidates->len : 1;
      gboolean opened = FALSE;
@@ -169,7 +169,7 @@ index 3ea174d..169957e 100644
  
      for (guint i = 0; i < n_names && !opened; i++)
        {
-@@ -2491,7 +2503,7 @@ open_scanner_run (XdpScanner      *self,
+@@ -2493,7 +2505,7 @@ open_scanner_run (XdpScanner      *self,
          gboolean try_next = FALSE;
  
          g_clear_error (&error);
@@ -178,7 +178,7 @@ index 3ea174d..169957e 100644
          if (opened)
            break;
          if (try_next && i + 1 < n_names)
-@@ -2503,7 +2515,8 @@ open_scanner_run (XdpScanner      *self,
+@@ -2505,7 +2517,8 @@ open_scanner_run (XdpScanner      *self,
      if (!opened)
        {
          /* Never exported or registered; closing releases the lock and the object path */

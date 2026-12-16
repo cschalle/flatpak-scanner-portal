@@ -1,4 +1,4 @@
-From 6dae5f12306557cca025de56cba608196076ccb4 Mon Sep 17 00:00:00 2001
+From 21f475dbd74e63ab52d485d80208b57c251bbee4 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Tue, 27 Oct 2026 23:12:08 -0400
 Subject: [PATCH] scanner: Rank plustek8200i above genesys
@@ -25,6 +25,3 @@ index c4ecb8f..11ebbda 100644
        "hpaio": 8,
        "net": 9
    },
--- 
-2.56.0
-

@@ -1,4 +1,4 @@
-From 7574af62e44740ac6efccda2c475c6e5678b1992 Mon Sep 17 00:00:00 2001
+From f8606cf9c52c0522adf396c4f00d76dbe62c71ae Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Wed, 28 Oct 2026 15:17:58 -0400
 Subject: [PATCH] scanner: Call the document feeder 'feeder' and reduce the
@@ -82,10 +82,10 @@ index 3091f28..20f92d9 100644
  
    return (const char **) g_ptr_array_free (caps, FALSE);
 diff --git a/desktop-portal/scanner.c b/desktop-portal/scanner.c
-index a2efcff..fe37e68 100644
+index c61c2ea..e419e61 100644
 --- a/desktop-portal/scanner.c
 +++ b/desktop-portal/scanner.c
-@@ -468,8 +468,9 @@ scanner_buttons_for (const ScannerTable *table,
+@@ -470,8 +470,9 @@ scanner_buttons_for (const ScannerTable *table,
  }
  
  /* What kind of device it is, in the portal's words: `film` for a scanner that is only for film,
@@ -97,7 +97,7 @@ index a2efcff..fe37e68 100644
  static const char *
  scanner_portal_type (const char         *raw,
                       const char * const *capabilities)
-@@ -477,14 +478,14 @@ scanner_portal_type (const char         *raw,
+@@ -479,14 +480,14 @@ scanner_portal_type (const char         *raw,
    g_autofree char *lower = g_ascii_strdown (raw != NULL ? raw : "", -1);
  
    if (strstr (lower, "camera") != NULL || strstr (lower, "webcam") != NULL)
@@ -115,7 +115,7 @@ index a2efcff..fe37e68 100644
      return "film";
  
    return "scanner";
-@@ -535,7 +536,7 @@ scanner_device_new_from_helper (const char *id,
+@@ -537,7 +538,7 @@ scanner_device_new_from_helper (const char *id,
     * rest, such as a network scanner whose driver says nothing, are flatbeds or sheet feeders. */
    if (!g_ptr_array_find_with_equal_func (caps, "film", g_str_equal, NULL) &&
        !g_ptr_array_find_with_equal_func (caps, "flatbed", g_str_equal, NULL) &&
@@ -124,7 +124,7 @@ index a2efcff..fe37e68 100644
      g_ptr_array_add (caps, g_strdup ("flatbed"));
    g_ptr_array_add (caps, NULL);
  
-@@ -1185,7 +1186,7 @@ scanner_enumerate_fake (void)
+@@ -1187,7 +1188,7 @@ scanner_enumerate_fake (void)
  {
    GPtrArray *devices = g_ptr_array_new_with_free_func ((GDestroyNotify) scanner_device_free);
    static const char * const film[] = { "film", "infrared", "color", NULL };

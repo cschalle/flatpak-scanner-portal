@@ -1,4 +1,4 @@
-From 685266c38caa0cfd694094b8457d13ce2c885120 Mon Sep 17 00:00:00 2001
+From 56aedf71067098f047007939720a063716626981 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Tue, 27 Oct 2026 23:46:28 -0400
 Subject: [PATCH] scanner: Make OpenScanner a request, report a type of our
@@ -165,7 +165,7 @@ index da40618..3091f28 100644
        return 1;
      }
 diff --git a/src/scanner.c b/src/scanner.c
-index 74f8701..7d8f553 100644
+index 8b9900e..c92cfbc 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
 @@ -161,6 +161,7 @@ G_DEFINE_AUTOPTR_CLEANUP_FUNC (ScannerDevice, scanner_device_free)
@@ -201,7 +201,7 @@ index 74f8701..7d8f553 100644
    for (guint i = 0; i < json_array_get_length (caps); i++)
      {
        const char *cap = json_array_get_string_element (caps, i);
-@@ -462,6 +467,29 @@ scanner_buttons_for (const ScannerTable *table,
+@@ -464,6 +469,29 @@ scanner_buttons_for (const ScannerTable *table,
    return backend != NULL ? g_hash_table_lookup (table->buttons, backend) : NULL;
  }
  
@@ -231,7 +231,7 @@ index 74f8701..7d8f553 100644
  /* From one entry of the helper's list: an id, the SANE name and the information vardict. What the
   * portal knows about the scanner is added: its capabilities, and an id that is the same for every
   * driver that finds it, so that they are one scanner to the dialog and to applications. */
-@@ -531,9 +559,22 @@ scanner_device_new_from_helper (const char *id,
+@@ -533,9 +561,22 @@ scanner_device_new_from_helper (const char *id,
    g_variant_dict_insert_value (&dict, "capabilities", g_variant_new_strv ((const char * const *) caps->pdata, -1));
    device->capabilities = g_strdupv ((char **) caps->pdata);
  
@@ -254,7 +254,7 @@ index 74f8701..7d8f553 100644
    device->candidates = g_ptr_array_new_with_free_func ((GDestroyNotify) scanner_candidate_free);
    {
      ScannerCandidate *candidate = g_new0 (ScannerCandidate, 1);
-@@ -562,6 +603,30 @@ scanner_device_new_from_helper (const char *id,
+@@ -564,6 +605,30 @@ scanner_device_new_from_helper (const char *id,
    return device;
  }
  
@@ -285,7 +285,7 @@ index 74f8701..7d8f553 100644
  /* One scanner for each physical scanner. The drivers that found it are kept, best first, in the
   * scanner that stays, and OpenScanner tries them in that order, so that a driver that cannot open
   * the scanner, such as HPLIP's for a network printer that only speaks eSCL, is not the end of it.
-@@ -596,7 +661,8 @@ scanner_merge_duplicates (GPtrArray *devices)
+@@ -598,7 +663,8 @@ scanner_merge_duplicates (GPtrArray *devices)
            ScannerCandidate *candidate = g_ptr_array_index (device->candidates, k);
            guint at = first->candidates->len;
  
@@ -295,7 +295,7 @@ index 74f8701..7d8f553 100644
              at--;
            g_ptr_array_insert (first->candidates, at, candidate);
          }
-@@ -604,6 +670,7 @@ scanner_merge_duplicates (GPtrArray *devices)
+@@ -606,6 +672,7 @@ scanner_merge_duplicates (GPtrArray *devices)
        g_free (first->sane_name);
        first->sane_name = g_strdup (((ScannerCandidate *) g_ptr_array_index (first->candidates, 0))->name);
        first->rank = ((ScannerCandidate *) g_ptr_array_index (first->candidates, 0))->rank;
@@ -303,7 +303,7 @@ index 74f8701..7d8f553 100644
        scanner_device_free (device);
      }
    g_free (items);
-@@ -629,7 +696,8 @@ scanner_device_new (const char *id,
+@@ -631,7 +698,8 @@ scanner_device_new (const char *id,
    g_variant_builder_add (&builder, "{sv}", "name", g_variant_new_string (name));
    g_variant_builder_add (&builder, "{sv}", "backend", g_variant_new_string ("fake"));
    g_variant_builder_add (&builder, "{sv}", "kind", g_variant_new_string (kind));
@@ -313,7 +313,7 @@ index 74f8701..7d8f553 100644
    g_variant_builder_add (&builder, "{sv}", "capabilities",
                           g_variant_new_strv (capabilities, -1));
    g_variant_builder_add (&builder, "{sv}", "available", g_variant_new_boolean (available));
-@@ -1282,6 +1350,23 @@ select_data_free (SelectData *data)
+@@ -1284,6 +1352,23 @@ select_data_free (SelectData *data)
    g_free (data);
  }
  
@@ -337,7 +337,7 @@ index 74f8701..7d8f553 100644
  static void
  select_scanners_cb (GObject      *source_object,
                      GAsyncResult *result,
-@@ -1342,7 +1427,16 @@ select_scanners_cb (GObject      *source_object,
+@@ -1344,7 +1429,16 @@ select_scanners_cb (GObject      *source_object,
          continue;
  
        g_hash_table_add (grants, g_strdup (ids[i]));
@@ -355,7 +355,7 @@ index 74f8701..7d8f553 100644
        n_chosen++;
      }
    g_debug ("[scanner] Granted %u scanner(s) to '%s' (%u in all)", n_chosen,
-@@ -2034,6 +2128,7 @@ helper_exited_cb (GObject      *source_object,
+@@ -2036,6 +2130,7 @@ helper_exited_cb (GObject      *source_object,
  static gboolean
  scanner_session_open (XdpScannerSession  *self,
                        const char         *sane_name,
@@ -363,7 +363,7 @@ index 74f8701..7d8f553 100644
                        GError            **error)
  {
    g_autoptr(GSubprocessLauncher) launcher = NULL;
-@@ -2047,6 +2142,9 @@ scanner_session_open (XdpScannerSession  *self,
+@@ -2049,6 +2144,9 @@ scanner_session_open (XdpScannerSession  *self,
    guint32 serial;
    int fds[2];
  
@@ -373,7 +373,7 @@ index 74f8701..7d8f553 100644
    if (helper_path == NULL)
      helper_path = LIBEXECDIR "/xdg-desktop-portal-scanner-helper";
  
-@@ -2109,6 +2207,7 @@ scanner_session_open (XdpScannerSession  *self,
+@@ -2111,6 +2209,7 @@ scanner_session_open (XdpScannerSession  *self,
                     g_strcmp0 (kind, "busy") == 0 ? XDG_DESKTOP_PORTAL_ERROR_BUSY
                                                    : XDG_DESKTOP_PORTAL_ERROR_FAILED,
                     "Could not open the scanner: %s", message ? message : "unknown error");
@@ -381,7 +381,7 @@ index 74f8701..7d8f553 100644
        g_subprocess_force_exit (helper);
        close (fds[0]);
        return FALSE;
-@@ -2144,60 +2243,71 @@ sender_is_on_bus (GDBusConnection *connection,
+@@ -2146,60 +2245,71 @@ sender_is_on_bus (GDBusConnection *connection,
    return has_owner;
  }
  
@@ -498,7 +498,7 @@ index 74f8701..7d8f553 100644
  
    /* Where the scanner is now, since a USB scanner that was unplugged and plugged in again has a
     * new SANE name */
-@@ -2212,7 +2322,7 @@ handle_open_scanner (XdpDbusScanner         *object,
+@@ -2214,7 +2324,7 @@ handle_open_scanner (XdpDbusScanner         *object,
          {
            ScannerDevice *candidate = g_ptr_array_index (devices, i);
  
@@ -507,7 +507,7 @@ index 74f8701..7d8f553 100644
              {
                device = candidate;
                break;
-@@ -2222,38 +2332,36 @@ handle_open_scanner (XdpDbusScanner         *object,
+@@ -2224,38 +2334,36 @@ handle_open_scanner (XdpDbusScanner         *object,
  
    if (device == NULL || device->sane_name == NULL)
      {
@@ -561,7 +561,7 @@ index 74f8701..7d8f553 100644
    {
      guint n_names = device->candidates != NULL ? device->candidates->len : 1;
      gboolean opened = FALSE;
-@@ -2262,51 +2370,140 @@ handle_open_scanner (XdpDbusScanner         *object,
+@@ -2264,51 +2372,140 @@ handle_open_scanner (XdpDbusScanner         *object,
        {
          const char *name = device->candidates != NULL ? ((ScannerCandidate *) g_ptr_array_index (device->candidates, i))->name
                                                          : device->sane_name;
@@ -725,6 +725,3 @@ index 74f8701..7d8f553 100644
  
    return G_DBUS_METHOD_INVOCATION_HANDLED;
  }
--- 
-2.56.0
-

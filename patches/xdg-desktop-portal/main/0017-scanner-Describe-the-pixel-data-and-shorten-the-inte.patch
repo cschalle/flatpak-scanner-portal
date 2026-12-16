@@ -1,4 +1,4 @@
-From 440ba8652051b7547578cc0e3588afe8390255c0 Mon Sep 17 00:00:00 2001
+From 2c80b80c1330bf6697db5795b635dac5247a1ed7 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Wed, 28 Oct 2026 15:16:50 -0400
 Subject: [PATCH] scanner: Describe the pixel data and shorten the interface

@@ -1,4 +1,4 @@
-From eab4b09f902d569513cba462bad90c8343b849e3 Mon Sep 17 00:00:00 2001
+From a23373cdae93db1b1321fef2061a67cd899d3db7 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Thu, 29 Oct 2026 19:02:51 -0400
 Subject: [PATCH] scanner: Call last_frame last_in_image and say what it ends
@@ -87,6 +87,3 @@ index 50c2da4..0cbc072 100644
  
    return g_variant_builder_end (&builder);
  }
--- 
-2.56.0
-

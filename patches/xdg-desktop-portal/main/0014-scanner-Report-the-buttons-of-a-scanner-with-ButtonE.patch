@@ -1,4 +1,4 @@
-From 907eb94fd2f548145cf4cfbaa098475a2669990c Mon Sep 17 00:00:00 2001
+From 9a4389a66ae306c76c3224e1576d97a02b7a3bc8 Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Tue, 27 Oct 2026 19:29:13 -0400
 Subject: [PATCH] scanner: Report the buttons of a scanner with ButtonEvent
@@ -15,8 +15,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
  data/org.freedesktop.portal.Scanner.xml |  36 +++++
  data/scanner-devices.json               |  68 +++++----
  desktop-portal/scanner-helper.c         | 186 +++++++++++++++++++++++-
- desktop-portal/scanner.c                | 149 ++++++++++++++++++-
- 4 files changed, 405 insertions(+), 34 deletions(-)
+ desktop-portal/scanner.c                | 151 ++++++++++++++++++-
+ 4 files changed, 407 insertions(+), 34 deletions(-)
 
 diff --git a/data/org.freedesktop.portal.Scanner.xml b/data/org.freedesktop.portal.Scanner.xml
 index 160b79f..803cac6 100644
@@ -389,7 +389,7 @@ index 816ea55..da40618 100644
    return 2;
  }
 diff --git a/desktop-portal/scanner.c b/desktop-portal/scanner.c
-index 916cfad..5346677 100644
+index 916cfad..5ff7a6a 100644
 --- a/desktop-portal/scanner.c
 +++ b/desktop-portal/scanner.c
 @@ -171,9 +171,27 @@ typedef struct
@@ -436,7 +436,7 @@ index 916cfad..5346677 100644
    table->default_rank = SCANNER_DEFAULT_RANK;
    table->path = g_strdup (path);
    table->mtime = mtime;
-@@ -320,17 +340,55 @@ scanner_table_load (const char *path,
+@@ -320,17 +340,57 @@ scanner_table_load (const char *path,
        }
    }
  
@@ -447,7 +447,9 @@ index 916cfad..5346677 100644
 +
 +    for (GList *l = names; l != NULL; l = l->next)
 +      {
-+        JsonObject *entry = json_object_get_object_member (backends, l->data);
++        JsonNode *node = json_object_get_member (backends, l->data);
++        /* "_comment" and anything else that is not a backend's entry */
++        JsonObject *entry = JSON_NODE_HOLDS_OBJECT (node) ? json_node_get_object (node) : NULL;
 +        JsonObject *options = entry != NULL && json_object_has_member (entry, "options") ? json_object_get_object_member (entry, "options") : NULL;
 +        g_autoptr(GList) option_names = options != NULL ? json_object_get_members (options) : NULL;
 +        ScannerButtons *buttons;
@@ -494,7 +496,7 @@ index 916cfad..5346677 100644
    g_autofree char *path = scanner_table_find_file ();
    gint64 mtime = 0;
  
-@@ -347,7 +405,12 @@ scanner_table_get (void)
+@@ -347,7 +407,12 @@ scanner_table_get (void)
    if (table != NULL && g_strcmp0 (table->path, path) == 0 && table->mtime == mtime)
      return table;
  
@@ -508,7 +510,7 @@ index 916cfad..5346677 100644
    table = scanner_table_load (path, mtime);
    return table;
  }
-@@ -392,6 +455,13 @@ scanner_backend_rank (const ScannerTable *table,
+@@ -392,6 +457,13 @@ scanner_backend_rank (const ScannerTable *table,
    return table->default_rank;
  }
  
@@ -522,7 +524,7 @@ index 916cfad..5346677 100644
  /* From one entry of the helper's list: an id, the SANE name and the information vardict. What the
   * portal knows about the scanner is added: its capabilities, and an id that is the same for every
   * driver that finds it, so that they are one scanner to the dialog and to applications. */
-@@ -441,6 +511,23 @@ scanner_device_new_from_helper (const char *id,
+@@ -441,6 +513,23 @@ scanner_device_new_from_helper (const char *id,
      g_ptr_array_add (caps, g_strdup ("flatbed"));
    g_ptr_array_add (caps, NULL);
  
@@ -546,7 +548,7 @@ index 916cfad..5346677 100644
    g_variant_dict_insert_value (&dict, "capabilities", g_variant_new_strv ((const char * const *) caps->pdata, -1));
    device->capabilities = g_strdupv ((char **) caps->pdata);
  
-@@ -1828,6 +1915,34 @@ scanner_session_emit_frame_event (XdpScannerSession *self,
+@@ -1828,6 +1917,34 @@ scanner_session_emit_frame_event (XdpScannerSession *self,
      g_warning ("[scanner] Failed to emit FrameEvent: %s", error->message);
  }
  
@@ -581,7 +583,7 @@ index 916cfad..5346677 100644
  /* Reads everything the helper sends: replies go to the call that is waiting for them, and events
   * (which have serial 0) become FrameEvent signals. Ends when the socket does, which is when the
   * session is closed or the helper has gone. */
-@@ -1864,7 +1979,10 @@ scanner_session_reader (gpointer data)
+@@ -1864,7 +1981,10 @@ scanner_session_reader (gpointer data)
                const char *state;
  
                g_variant_get (event, "(&s@a{sv})", &state, &details);
@@ -593,7 +595,7 @@ index 916cfad..5346677 100644
              }
            continue;
          }
-@@ -1940,7 +2058,28 @@ scanner_session_open (XdpScannerSession  *self,
+@@ -1940,7 +2060,28 @@ scanner_session_open (XdpScannerSession  *self,
    launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_NONE);
    g_subprocess_launcher_take_fd (launcher, fds[1], SCANNER_HELPER_FD);
  

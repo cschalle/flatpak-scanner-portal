@@ -1,4 +1,4 @@
-From fc9ab654eb568b377260396ee756318ba9e85165 Mon Sep 17 00:00:00 2001
+From 365d131ea254930e2d53a007c4e976bdf5c005ec Mon Sep 17 00:00:00 2001
 From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
 Date: Mon, 16 Nov 2026 12:32:04 -0500
 Subject: [PATCH] scanner: Give a USB scanner an id that survives a replug, and
@@ -192,10 +192,10 @@ index 0cbc072..fd8c55a 100644
    return g_variant_new ("(ss@a{sv})", id, device->name, g_variant_builder_end (&info));
  }
 diff --git a/src/scanner.c b/src/scanner.c
-index d54d144..43769ec 100644
+index 06ad772..6f86f5a 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -491,6 +491,26 @@ scanner_portal_type (const char         *raw,
+@@ -493,6 +493,26 @@ scanner_portal_type (const char         *raw,
    return "scanner";
  }
  
@@ -222,7 +222,7 @@ index d54d144..43769ec 100644
  /* From one entry of the helper's list: an id, the SANE name and the information vardict. What the
   * portal knows about the scanner is added: its capabilities, and an id that is the same for every
   * driver that finds it, so that they are one scanner to the dialog and to applications. */
-@@ -506,17 +526,24 @@ scanner_device_new_from_helper (const char *id,
+@@ -508,17 +528,24 @@ scanner_device_new_from_helper (const char *id,
    const ScannerKnown *known;
    const char *physical = NULL;
    const char *usb_id = NULL;
@@ -247,7 +247,7 @@ index d54d144..43769ec 100644
    known = scanner_known_lookup (table, usb_id, vendor, model);
    if (known != NULL)
      {
-@@ -590,9 +617,21 @@ scanner_device_new_from_helper (const char *id,
+@@ -592,9 +619,21 @@ scanner_device_new_from_helper (const char *id,
    /* Only the portal needs these, and an address is not for applications */
    g_variant_dict_remove (&dict, "physical");
    g_variant_dict_remove (&dict, "usb_id");
@@ -270,7 +270,7 @@ index d54d144..43769ec 100644
      {
        g_autofree char *sum = g_compute_checksum_for_string (G_CHECKSUM_SHA256, device->physical, -1);
  
-@@ -704,6 +743,7 @@ scanner_device_new (const char *id,
+@@ -706,6 +745,7 @@ scanner_device_new (const char *id,
    g_variant_builder_add (&builder, "{sv}", "capabilities",
                           g_variant_new_strv (capabilities, -1));
    g_variant_builder_add (&builder, "{sv}", "available", g_variant_new_boolean (available));
