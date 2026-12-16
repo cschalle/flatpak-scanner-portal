@@ -21,6 +21,8 @@ patches for the three portals. The applications that use it are separate project
   (`crates/nv-portal-proto`).
 - **[GNOME Simple Scan](https://github.com/cschalle/gnome-simple-scan-portal)**, ported to the
   draft.
+- **[NAPS2](https://github.com/cschalle/naps2/tree/scanner-portal)**, a document scanning
+  application: a prototype on a branch of a fork, not part of NAPS2 itself.
 
 ## What is here
 
