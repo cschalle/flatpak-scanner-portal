@@ -35,6 +35,7 @@ patches for the three portals. The applications that use it are separate project
 | `tests/run-scenarios.sh` | The checks against the test double in Rust |
 | `tests/run-scenarios-c-frontend.sh` | The checks against the frontend in C |
 | `tests/batch.py`, `run-batch-c-frontend.sh`, `fakefeed/` | A scan of several pages is not cancelled between them, and ends when the application says so, against a fake duplex feeder that loses its stack when cancelled |
+| `tests/all.py`, `run-all-c-frontend.sh` | The permission for every scanner: given only when asked for and agreed to, takes in network scanners and later ones, never a camera, and is taken back through the permission store |
 | `tests/errors.py`, `run-errors-c-frontend.sh` | A failed frame and a failed `OpenScanner` say why: a paper jam, an open cover, an I/O error and so on, with the fake feeder made to fail |
 | `tests/duplicates.py`, `run-duplicates-c-frontend.sh` | A scanner found by two drivers is one entry. Ties between drivers go by name, a driver the table names comes first, and a second driver is tried only after one that says it does not drive the scanner, not after an I/O error |
 | `tests/buttons.py`, `run-buttons-c-frontend.sh`, `fakebtn/` | A scanner's buttons reach the application as ButtonEvent, against a fake SANE backend whose buttons the test presses |
@@ -68,9 +69,9 @@ patches:
 
 | Package | `<release>/` | `main/` |
 |---|---|---|
-| xdg-desktop-portal | 1.22.1 (27 patches) | main (27) |
-| xdg-desktop-portal-gnome | 50.0 (6) | main (6) |
-| xdg-desktop-portal-gtk | 1.15.3 (4) | main (4) |
+| xdg-desktop-portal | 1.22.1 (28 patches) | main (28) |
+| xdg-desktop-portal-gnome | 50.0 (7) | main (7) |
+| xdg-desktop-portal-gtk | 1.15.3 (5) | main (5) |
 
 `<release>/` applies on that release tag and is what the RPMs are built from. `main/` applies on
 the main branch at the time they were made (4907561, f613aa2 and 5409af7). Nothing is pushed to
@@ -97,6 +98,7 @@ backend. Neither of them touches a real scanner or your session bus.
     # the feeder, the drivers and the buttons, against the frontend in C
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-batch-c-frontend.sh
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-errors-c-frontend.sh
+    XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-all-c-frontend.sh
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-duplicates-c-frontend.sh
     XDP_BUILD=/path/to/xdg-desktop-portal/build tests/run-buttons-c-frontend.sh
 

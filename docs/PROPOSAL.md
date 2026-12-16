@@ -60,9 +60,10 @@ the same kind of consent question, has none.
 
 ## Non-goals
 
-- Scanner **discovery** by sandboxed applications. The portal searches and the dialog shows the
-  user what it found, but the application is handed only the scanners the user chose, never a
-  list of what is on the network.
+- Scanner **discovery** by sandboxed applications without the user's say. The portal searches and
+  the dialog shows the user what it found, and the application is handed only the scanners the
+  user chose. The one exception is an application that asks for every scanner and a user who
+  allows it (see the decisions table).
 - A **per-scan prompt**. The grant is the consent, and the dialog names the scanner. What an
   application can do with a grant is limited to what is on the glass or in the feeder, which is
   why one choice is proportionate; see the decisions table.
@@ -179,8 +180,8 @@ Consent and enumeration:
 
 | Member | Purpose |
 |---|---|
-| `SelectScanners(parent_window, options) → Request` | Shows the dialog and records the grant for the application's connection. Called on a user action, or when `ListScanners` comes back empty, which is the case on every start for a choice that was not remembered. `options` can ask for `multiple`, for `persist` (the user is asked to let the portal remember the choice, for the scanners whose `persistent` is true) and filter on `required_capabilities` (all of them) or `any_capabilities` (at least one of them), from `film`, `feeder`, `infrared`, `flatbed`, `color`. |
-| `ListScanners(options) → a(sa{sv})` | The granted, currently available scanners. Each is an opaque id plus `name`, `vendor`, `model`, `backend`, `kind`, `type` (`scanner`, `film` or `other`), `capabilities`, `buttons`, `available`. |
+| `SelectScanners(parent_window, options) → Request` | Shows the dialog and records the grant for the application's connection. Called on a user action, or when `ListScanners` comes back empty, which is the case on every start for a choice that was not remembered. `options` can ask for `multiple`, for `all` (the user may allow every scanner in place of picking), for `persist` (the user is asked to let the portal remember the choice, for the scanners whose `persistent` is true) and filter on `required_capabilities` (all of them) or `any_capabilities` (at least one of them), from `film`, `feeder`, `infrared`, `flatbed`, `color`. |
+| `ListScanners(options) → a(sa{sv})` | The granted, currently available scanners, or every one if the user allowed `all`. Each is an opaque id plus `name`, `vendor`, `model`, `backend`, `kind`, `type` (`scanner`, `film` or `other`), `capabilities`, `buttons`, `available`. |
 
 Scanning, on a `Session` from `OpenScanner`:
 
@@ -225,7 +226,9 @@ answer; the last call says the search is over. Only scanners that were offered t
 granted. The frontend keeps the grant in memory for as long as the application stays on the bus.
 Only if the application asked with `persist` and the dialog says that the user agreed is a grant
 for a scanner whose `persistent` is true also written to the permission store, which is what
-`ListScanners` and `OpenScanner` look in on the next run.
+`ListScanners` and `OpenScanner` look in on the next run. If the application asked with `all` and
+the dialog says that the user allowed it, the grant, in memory and in the store, is the single
+entry `all`.
 
 ## Decisions and why
 
@@ -261,6 +264,7 @@ for a scanner whose `persistent` is true also written to the permission store, w
 | A dedicated `Busy` error | A locked scanner, a frame in progress and an option set during a frame are ordinary, expected conditions that an application must handle differently from a real failure. Folding them into `Failed` forces clients to guess from the message. |
 | Opaque scanner ids, never raw SANE device names | Some backends interpret device names as file paths or network addresses. Handing an application control of that string lets it steer the host at arbitrary files and hosts. |
 | The application sees only granted scanners | Enumerating the LAN's scanners is a fingerprinting and privacy problem, and not something an application needs before the user has chosen anything. |
+| An application may ask for every scanner, with `all`, and the user decides | Feedback on sane-devel from NAPS2, which keeps a profile for each of several scanners, asked for it. Picking scanners cannot carry a profile for a network scanner to the next run, since such a scanner has no id that stays the same. The dialog offers `all` beside the list only to an application that asked, off to start with, and says that it takes in network scanners and ones added later. It does not take in a device that is not a scanner (`type` `other`), so that it is no way round the Camera portal; a camera the user picks from the list is still theirs to give. It is kept only with `persist` and the user's agreement, as the entry `all` in the table `scanner`, and the dialog puts that switch back to off when `all` is turned on or off, so that agreeing to keep one scanner is not agreeing to keep them all. The precedent is the Camera portal, where one yes covers every camera. |
 | A `Session` for an open scanner | Lifecycle comes for free: the application exiting releases the hardware lock, and the portal can revoke access with `Session.Closed`. |
 | No per-scan prompt once granted | An application with a grant can scan only what is on the glass or in the feeder, and the dialog names the scanner, so one choice per run of the application is proportionate. It is not true that a scan cannot happen unnoticed: a page left in the scanner can be read. The exposure is small, and a prompt for every scan would make the scanning applications unusable. Open to argument if reviewers disagree. |
 | Grants last for the application's run, unless the application asks and the user agrees to have them remembered | The print portal asks every time and keeps nothing, and scanning is an occasional, deliberate act like printing, so a dialog at the start of a scanning session is the expected cost for most applications. An application with profiles tied to one scanner, as NAPS2 has, would ask at every launch, and cannot be built on that. So the application may pass `persist`, and the dialog, which is where the user is told, answers with `persist` if the user agreed, as a switch that is off to start with. The frontend keeps the choice only on that answer, so a dialog that knows nothing of it keeps nothing. What is kept is one entry of the permission store for each scanner, in the table `scanner`, under its id, and a "yes" for the application, as the USB portal does for devices; it is taken back with `flatpak permission-remove scanner ID APP` and by anything else that edits the store. Only a scanner whose `persistent` is true can be kept, since another has a new id the next time. A host application with no id gets nothing kept, and the dialog is not told it may be. `ListScanners` and `OpenScanner` read the table, `ListScanners` without a look at the hardware for an application that has nothing in it. The portal says nothing of an entry for a scanner that is not there: it is not listed, as the call has always said. |
@@ -363,6 +367,11 @@ the scanner and compares.
   asked for by the application and agreed to by the user in the dialog, and only for scanners whose
   id stays the same, and only for an application with an id. The portal can still end a session at any time with
   `Session.Closed`.
+- An application the user allowed every scanner sees the names of all of them, those on the
+  network included, and can scan from any, such as an office printer with a page left on it. This
+  is the widest thing the portal grants, and only the user can grant it. It is taken back with
+  `flatpak permission-remove scanner all APP`. An application with network access can already
+  reach many network scanners without the portal.
 - The host's exclusive lock means one application at a time has the scanner, so one sandbox
   cannot read another's scan in progress.
 - Backend code runs in a helper process, not in xdg-desktop-portal, so a backend that crashes
@@ -406,6 +415,7 @@ against it from inside a Flatpak with neither `--device=all` nor `--share=networ
 | Portal path versus libsane | Parity test scanning the same options through both, via one trait | Frame parameters, pixel data, option descriptors and constraints identical; busy scanner, empty feeder, rejected value and cancel-with-unread-pipe all surface as the same conditions |
 | Real hardware | Plustek OpticFilm 8200i film scanner, 23 checks | Pass, including colour plus infrared, two numbered frames in one session, and cancel then rescan; colour, infrared, repeat and cancel match libsane within sensor noise |
 | Flatpak sandbox | Scenarios and a GTK application, no `--device=all`, no network | Pass: preview and raw scan on the 8200i, so fd passing and signals work through the Flatpak D-Bus proxy |
+| Permission for every scanner | `tests/all.py` with the stand-in helper and dialog and a real permission store, with the frontend in C; both dialogs drawn on a headless display | Pass: it is given only if the application asked and the dialog says the user agreed; then every scanner is listed, network ones and one added later, and no camera can be opened; it is there in the next run only if remembered, and is gone when taken back. In both dialogs it starts off, and turning it on or off puts "remember" back to off. **Not tried:** the dialogs inside a running portal session, and NAPS2 |
 | Remembered grants | `tests/persist.py` with the stand-in helper and dialog and a real permission store, with the frontend in C; and the 8200i | Pass: a choice nobody asked to remember, or the user declined, is not there in the next run; one the user agreed to is, for the scanners whose id stays the same and without a dialog, and the others are refused; the store has a "yes" for the application under each id; taking one permission back, or all, takes the scanner away and `OpenScanner` is refused; another application's entry is not this one's; a host application with no id is kept nothing. On the 8200i with the real helper only it was remembered, not the network printer, with the id it had before the replug. The dialogs of GNOME (a switch, Remember My Choice) and GTK (a check button) have the control, and answer `persist` only when it is on and a chosen scanner is `persistent`; the GNOME dialog is built and shows it, the GTK one only compiles as far as its dialog file, and the dialog buttons were not clicked through in a test yet |
 | A second, independent application | GNOME Simple Scan ported to the draft | Scanned from the sandbox on the 8200i, was cancelled mid-frame and scanned again in the same session; the device arrived as a film scanner, and the application hid it itself |
 | The dialog | A libadwaita implementation of `org.freedesktop.impl.portal.Scanner` for xdg-desktop-portal-gnome, called directly with made-up scanners on a private bus on a Wayland session | Pass: select returns the chosen id, Escape and Cancel answer "cancelled" with no results, `Request.Close` destroys the window without an answer; unavailable scanners are shown and cannot be chosen; the application's title shows as secondary text under the heading the portal writes. Shown before the search is over: with the system's SANE configuration the dialog is up after 0.30 s where a full listing took about 6 s, scanners found later are added to it, and it says "Searching for Scanners…" until the search ends, not "No Scanners Found" |
@@ -433,8 +443,11 @@ particular), and any provider other than SANE.
    before is stale. An id outlives the run, by the rules in Scanner
    identity (serial number, else port path, else not at all), and a grant may be kept for it with
    `persist`. Is that the right amount? Feedback on sane-devel from an application with per-scanner
-   profiles (NAPS2) asked for it, and for an "all scanners" grant, which this does not add: the
-   application still cannot list a scanner the user has not chosen.
+   profiles (NAPS2) asked for it.
+4. **Is `all` acceptable?** The same feedback asked for a permission for every scanner, and the
+   draft has one (see the decisions table). It goes further than the model reviewed first, where an
+   application never sees a scanner the user did not pick. Should the portal offer it at all, and
+   should it be possible to remember?
 
 ## Upstreaming plan
 

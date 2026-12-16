@@ -1,0 +1,254 @@
+From c155a18886fa1f6b7388ffcabc4dfe89d09c85fb Mon Sep 17 00:00:00 2001
+From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
+Date: Wed, 16 Dec 2026 10:15:21 -0500
+Subject: [PATCH] scanner: Let the user allow every scanner, when an
+ application asks
+
+The portal can give an application every scanner the host has, now and
+later, and only the user can agree to that.
+
+When the options have all, the dialog offers it beside the list, off to
+start with, saying that it takes in network scanners and ones added later.
+While it is on the list cannot be used. Turning it on or off puts the
+choice to remember back to off, since agreeing to keep one thing is not
+agreeing to keep another.
+
+The dialog is drawn and its controls tried on a headless display, not in a
+portal session.
+---
+ src/scanner.c        |  4 +++
+ src/scannerdialog.c  | 80 +++++++++++++++++++++++++++++++++++++++-----
+ src/scannerdialog.h  |  4 +++
+ src/scannerdialog.ui | 13 +++++++
+ 4 files changed, 92 insertions(+), 9 deletions(-)
+
+diff --git a/src/scanner.c b/src/scanner.c
+index 29a297f..4e9c094 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -75,6 +75,10 @@ send_response (ScannerDialogHandle *handle)
+       g_variant_builder_add (&results_builder, "{sv}", "scanners",
+                              g_variant_new_strv ((const char * const *) selected, -1));
+ 
++      /* Every scanner, in place of the ones picked */
++      if (scanner_dialog_get_all (handle->dialog))
++        g_variant_builder_add (&results_builder, "{sv}", "all", g_variant_new_boolean (TRUE));
++
+       /* Said only when it was asked for; a dialog that does not say it keeps nothing */
+       if (scanner_dialog_get_persist (handle->dialog))
+         g_variant_builder_add (&results_builder, "{sv}", "persist", g_variant_new_boolean (TRUE));
+diff --git a/src/scannerdialog.c b/src/scannerdialog.c
+index ad52d8e..2f1ee05 100644
+--- a/src/scannerdialog.c
++++ b/src/scannerdialog.c
+@@ -43,6 +43,11 @@ struct _ScannerDialog
+   /* Whether the choice may be kept for the next time, which the application asks for */
+   AdwSwitchRow *remember_row;
+   AdwPreferencesGroup *remember_group;
++  /* Every scanner, in place of picking some, which the application asks for */
++  AdwSwitchRow *all_row;
++  AdwPreferencesGroup *all_group;
++  /* The application's name, or NULL if it is not known */
++  char *app_name;
+ 
+   /* The check button of every row that can be chosen, in list order */
+   GPtrArray *choices;
+@@ -67,8 +72,17 @@ G_DEFINE_FINAL_TYPE (ScannerDialog, scanner_dialog, ADW_TYPE_WINDOW)
+ #define SCANNER_ID_KEY "scanner-id"
+ #define SCANNER_PERSISTENT_KEY "scanner-persistent"
+ 
++/* Whether the user allows every scanner, which only counts where it was offered */
++static gboolean
++all_allowed (ScannerDialog *self)
++{
++  return gtk_widget_get_visible (GTK_WIDGET (self->all_group)) &&
++         adw_switch_row_get_active (self->all_row);
++}
++
+ /* The switch can only be used while a scanner is chosen that the portal can know again: the id of
+- * the others changes, and nothing would be kept for them. */
++ * the others changes, and nothing would be kept for them. The permission for every scanner is
++ * not tied to an id, so it can always be kept. */
+ static void
+ update_remember_row (ScannerDialog *self,
+                      gboolean       chosen_persistent)
+@@ -94,8 +108,10 @@ update_accept_button (ScannerDialog *self)
+         }
+     }
+ 
+-  gtk_widget_set_sensitive (GTK_WIDGET (self->accept_button), any);
+-  update_remember_row (self, any_persistent);
++  /* While every scanner is allowed, picking among them means nothing */
++  gtk_widget_set_sensitive (GTK_WIDGET (self->scanner_list), !all_allowed (self));
++  gtk_widget_set_sensitive (GTK_WIDGET (self->accept_button), any || all_allowed (self));
++  update_remember_row (self, any_persistent || all_allowed (self));
+ }
+ 
+ static void
+@@ -105,6 +121,32 @@ on_choice_toggled_cb (GtkCheckButton *choice,
+   update_accept_button (self);
+ }
+ 
++/* Says what would be remembered */
++static void
++update_remember_subtitle (ScannerDialog *self)
++{
++  g_autofree char *subtitle = NULL;
++
++  if (all_allowed (self))
++    subtitle = self->app_name ? g_strdup_printf (_("%s can use any scanner again without asking"), self->app_name)
++                              : g_strdup (_("The app can use any scanner again without asking"));
++  else
++    subtitle = self->app_name ? g_strdup_printf (_("%s can use the chosen scanners again without asking"), self->app_name)
++                              : g_strdup (_("The app can use the chosen scanners again without asking"));
++  adw_action_row_set_subtitle (ADW_ACTION_ROW (self->remember_row), subtitle);
++}
++
++static void
++on_all_active_cb (AdwSwitchRow  *row,
++                  GParamSpec    *pspec,
++                  ScannerDialog *self)
++{
++  /* Agreeing to remember one thing is not agreeing to remember another */
++  adw_switch_row_set_active (self->remember_row, FALSE);
++  update_remember_subtitle (self);
++  update_accept_button (self);
++}
++
+ static void
+ on_accept_button_clicked_cb (GtkButton     *button,
+                              ScannerDialog *self)
+@@ -142,6 +184,7 @@ scanner_dialog_finalize (GObject *object)
+ 
+   g_clear_pointer (&self->choices, g_ptr_array_unref);
+   g_clear_pointer (&self->known, g_hash_table_unref);
++  g_clear_pointer (&self->app_name, g_free);
+ 
+   G_OBJECT_CLASS (scanner_dialog_parent_class)->finalize (object);
+ }
+@@ -174,7 +217,10 @@ scanner_dialog_class_init (ScannerDialogClass *klass)
+   gtk_widget_class_bind_template_child (widget_class, ScannerDialog, searching_group);
+   gtk_widget_class_bind_template_child (widget_class, ScannerDialog, remember_row);
+   gtk_widget_class_bind_template_child (widget_class, ScannerDialog, remember_group);
++  gtk_widget_class_bind_template_child (widget_class, ScannerDialog, all_row);
++  gtk_widget_class_bind_template_child (widget_class, ScannerDialog, all_group);
+ 
++  gtk_widget_class_bind_template_callback (widget_class, on_all_active_cb);
+   gtk_widget_class_bind_template_callback (widget_class, on_accept_button_clicked_cb);
+   gtk_widget_class_bind_template_callback (widget_class, on_cancel_button_clicked_cb);
+ }
+@@ -413,13 +459,14 @@ scanner_dialog_new (const char *app_id,
+                     GVariant   *options)
+ {
+   g_autoptr(GVariantDict) opts = g_variant_dict_new (options);
+-  g_autofree char *app_name = NULL;
++  const char *app_name = NULL;
+   g_autofree char *heading = NULL;
+   guint n_rows = 0;
+   const char *accept_label = NULL;
+   const char *title = NULL;
+   gboolean modal = TRUE;
+   gboolean persist = FALSE;
++  gboolean all = FALSE;
+   ScannerDialog *self;
+ 
+   self = g_object_new (SCANNER_TYPE_DIALOG, NULL);
+@@ -430,6 +477,7 @@ scanner_dialog_new (const char *app_id,
+   g_variant_dict_lookup (opts, "title", "&s", &title);
+   g_variant_dict_lookup (opts, "searching", "b", &self->searching);
+   g_variant_dict_lookup (opts, "persist", "b", &persist);
++  g_variant_dict_lookup (opts, "all", "b", &all);
+ 
+   gtk_window_set_modal (GTK_WINDOW (self), modal);
+   gtk_window_set_title (GTK_WINDOW (self), self->multiple ? _("Select Scanners") : _("Select Scanner"));
+@@ -443,7 +491,8 @@ scanner_dialog_new (const char *app_id,
+       gtk_button_set_use_underline (self->accept_button, TRUE);
+     }
+ 
+-  app_name = get_app_display_name (app_id);
++  self->app_name = get_app_display_name (app_id);
++  app_name = self->app_name;
+   if (app_name)
+     heading = self->multiple ? g_strdup_printf (_("%s wants to use the following scanners"), app_name)
+                              : g_strdup_printf (_("%s wants to use a scanner"), app_name);
+@@ -464,12 +513,17 @@ scanner_dialog_new (const char *app_id,
+   /* Offered only when the application asked, and it is off until the user turns it on */
+   gtk_widget_set_visible (GTK_WIDGET (self->remember_group), persist);
+   if (persist)
++    update_remember_subtitle (self);
++
++  /* Offered beside the list, and off, so that picking scanners stays what happens */
++  gtk_widget_set_visible (GTK_WIDGET (self->all_group), all);
++  if (all)
+     {
+       g_autofree char *subtitle = NULL;
+ 
+-      subtitle = app_name ? g_strdup_printf (_("%s can use the chosen scanners again without asking"), app_name)
+-                          : g_strdup (_("The app can use the chosen scanners again without asking"));
+-      adw_action_row_set_subtitle (ADW_ACTION_ROW (self->remember_row), subtitle);
++      subtitle = app_name ? g_strdup_printf (_("%s can use any scanner, including network scanners and ones added later"), app_name)
++                          : g_strdup (_("The app can use any scanner, including network scanners and ones added later"));
++      adw_action_row_set_subtitle (ADW_ACTION_ROW (self->all_row), subtitle);
+     }
+ 
+   n_rows = scanner_dialog_add_scanners (self, scanners);
+@@ -479,7 +533,7 @@ scanner_dialog_new (const char *app_id,
+    * window to the list: room for the heading and the header bar, a row each, and no more than
+    * about what fits on a small screen. */
+   {
+-    int height = n_rows > 0 ? 190 + (int) n_rows * 72 : 320;
++    int height = n_rows > 0 ? 190 + (int) n_rows * 72 + (all ? 96 : 0) + (persist ? 96 : 0) : 320;
+ 
+     gtk_window_set_default_size (GTK_WINDOW (self), 500, CLAMP (height, 280, 600));
+   }
+@@ -505,6 +559,14 @@ scanner_dialog_get_selected (ScannerDialog *self)
+   return g_strv_builder_end (builder);
+ }
+ 
++gboolean
++scanner_dialog_get_all (ScannerDialog *self)
++{
++  g_return_val_if_fail (SCANNER_IS_DIALOG (self), FALSE);
++
++  return all_allowed (self);
++}
++
+ /* Whether the user asked for the choice to be kept. The switch counts only while it can be used. */
+ gboolean
+ scanner_dialog_get_persist (ScannerDialog *self)
+diff --git a/src/scannerdialog.h b/src/scannerdialog.h
+index bb9b649..c7003e4 100644
+--- a/src/scannerdialog.h
++++ b/src/scannerdialog.h
+@@ -47,3 +47,7 @@ char **scanner_dialog_get_selected (ScannerDialog *self);
+ /* Whether the user turned on keeping the choice for the next time; only possible when the
+  * application asked with the option persist, and for a scanner the portal knows again */
+ gboolean scanner_dialog_get_persist (ScannerDialog *self);
++
++/* Whether the user allowed every scanner; only possible when the application asked with the option
++ * all */
++gboolean scanner_dialog_get_all (ScannerDialog *self);
+diff --git a/src/scannerdialog.ui b/src/scannerdialog.ui
+index cd31425..a823db0 100644
+--- a/src/scannerdialog.ui
++++ b/src/scannerdialog.ui
+@@ -103,6 +103,19 @@
+                       <object class="AdwPreferencesGroup" id="scanner_list" />
+                     </child>
+ 
++                    <!-- Only when the application asks to use every scanner -->
++                    <child>
++                      <object class="AdwPreferencesGroup" id="all_group">
++                        <property name="visible">False</property>
++                        <child>
++                          <object class="AdwSwitchRow" id="all_row">
++                            <property name="title" translatable="yes">Allow All Scanners</property>
++                            <signal name="notify::active" handler="on_all_active_cb" object="ScannerDialog" swapped="no" />
++                          </object>
++                        </child>
++                      </object>
++                    </child>
++
+                     <!-- Only when the application asks for the choice to be kept -->
+                     <child>
+                       <object class="AdwPreferencesGroup" id="remember_group">

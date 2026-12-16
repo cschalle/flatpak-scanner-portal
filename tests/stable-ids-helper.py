@@ -62,6 +62,14 @@ def main():
             ("b1", "idb:printer", info("Fake", "Net Printer", "idb", "net:192.0.2.20")),
             ("b2", "idb:both", info("Fake", "Both Drivers", "idb", f"usb:{bus}:12", "0001:0006", "ZZZ99999", "1-5")),
         ]
+    # For the check of the permission for every scanner: a webcam, and a scanner that is added
+    # while the flag file exists
+    if backend == "ida" and os.environ.get("STABLE_CAMERA"):
+        webcam = info("Fake", "Webcam", "ida", "net:192.0.2.60")
+        webcam["type"] = GLib.Variant("s", "virtual device")
+        devices.append(("c1", "ida:webcam", webcam))
+        if os.path.exists(os.environ["STABLE_EXTRA"]):
+            devices.append(("c2", "ida:later", info("Fake", "Added Later", "ida", "net:192.0.2.61")))
     v = GLib.Variant("a(ssa{sv})", devices)
     sys.stdout.buffer.write(v.get_data_as_bytes().get_data())
     sys.stdout.flush()

@@ -33,10 +33,15 @@ def main():
     def answer(invocation, ids, multiple, app_id, offered, persist=False):
         chosen = ids if multiple else ids[:1]
         print(f"SelectScanners for {app_id!r}: offered {offered}, granting {chosen}", flush=True)
-        if not chosen:
+        # While the file named by STAND_IN_ALL exists the user allows every scanner. It says so even
+        # when the application did not ask, which the frontend must not take.
+        every = os.path.exists(os.environ.get("STAND_IN_ALL", "/nonexistent"))
+        if not chosen and not every:
             invocation.return_value(GLib.Variant("(ua{sv})", (1, {})))
             return
-        results = {"scanners": GLib.Variant("as", chosen)}
+        results = {"scanners": GLib.Variant("as", [] if every else chosen)}
+        if every:
+            results["all"] = GLib.Variant("b", True)
         # The user agrees to be remembered when the application asks, unless the file named by
         # STAND_IN_DECLINE_PERSIST exists: the answer a dialog with a switch gives
         if persist and not os.path.exists(os.environ.get("STAND_IN_DECLINE_PERSIST", "/nonexistent")):

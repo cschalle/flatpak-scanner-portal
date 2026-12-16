@@ -83,6 +83,20 @@
           the application must ask again for it. The user may decline, and
           a desktop whose dialog does not offer it never remembers.
 
+        * ``all`` (``b``)
+
+          Whether the application asks to use every scanner, such as one with
+          profiles for scanners in different places. Defaults to no. The dialog
+          then offers this to the user beside picking scanners, and picking
+          stays the default. If the user allows it, ListScanners() returns
+          every scanner the host has, including network scanners and ones
+          added later, whatever ``required_capabilities`` and
+          ``any_capabilities`` say. A device that is not a scanner, with
+          ``type`` ``other``, such as a camera, is not part of this. With
+          ``persist`` the permission is remembered, under the id ``all``, and
+          it then covers scanners whose ``persistent`` is false too. Ask for
+          this only if the application cannot work with picked scanners.
+
         * ``accept_label`` (``s``)
 
           Label for the accept button. Mnemonic underlines are allowed.
@@ -124,7 +138,13 @@
 
           Whether at least one of the scanners will be remembered. False if
           the application did not ask, the user did not agree, or none of them
-          is ``persistent``.
+          is ``persistent``. With ``all``, whether that permission will be.
+
+        * ``all`` (``b``)
+
+          Whether the user allowed every scanner. Then ``scanners`` has those
+          found while the dialog was open, which may be none; use
+          ListScanners() for the whole list.
     -->
     <method name="SelectScanners">
       <arg type="s" name="parent_window" direction="in"/>
@@ -140,7 +160,8 @@
         @scanners: Array of scanner id and information vardict
 
         Lists the scanners this application has been granted access to and
-        that are currently available. The scanner id is opaque: do not construct
+        that are currently available: the ones the user picked, or every
+        scanner if the user allowed that with ``all``. The scanner id is opaque: do not construct
         ids, and keep one for the next run only if ``persistent`` is true.
 
         A physical scanner is listed once, however many drivers find it, as

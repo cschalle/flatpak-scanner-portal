@@ -51,7 +51,7 @@ JSON
   export XDP_SCANNER_HELPER=$here/stable-ids-helper.py
   export STABLE_FLAG=$tmp/replugged
   export XDG_DESKTOP_PORTAL_TEST_APP_INFO_KIND=host XDG_DESKTOP_PORTAL_TEST_HOST_APPID=org.example.Scanny
-  export STAND_IN_DECLINE_PERSIST=$tmp/decline
+  export STAND_IN_DECLINE_PERSIST=$tmp/decline STAND_IN_ALL=$tmp/all STABLE_EXTRA=$tmp/extra
   export PORTAL_NAME=org.freedesktop.portal.Desktop
   python3 "$here/impl_auto_grant.py" org.freedesktop.impl.portal.desktop.nvtest \
       "$root/docs/org.freedesktop.impl.portal.Scanner.xml" > "$tmp/backend.log" 2>&1 &
@@ -64,5 +64,5 @@ JSON
         --method org.freedesktop.DBus.NameHasOwner org.freedesktop.portal.Desktop 2>/dev/null | grep -q true && break
     sleep 0.1
   done
-  python3 "$here/persist.py" || { echo "--- frontend log"; tail -20 "$tmp/frontend.log"; exit 1; }
+  python3 "$here/${XDP_TEST:-persist}.py" || { echo "--- frontend log"; tail -20 "$tmp/frontend.log"; exit 1; }
 '

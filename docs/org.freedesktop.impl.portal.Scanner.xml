@@ -34,6 +34,15 @@
 
           The ids chosen from @scanners. The frontend keeps the grant in memory.
 
+        * ``all`` (``b``)
+
+          Whether the user allowed every scanner, now and later, in place of
+          picking some. Only when @options has ``all`` set to true: the dialog
+          offers it beside the list, off to start with, and says that it takes in
+          network scanners and ones added later. @scanners of the results is
+          then ignored. A dialog that does not know of it leaves it out, and the
+          application gets what was picked.
+
         * ``persist`` (``b``)
 
           Whether the user agreed to let the portal remember the choice. Only

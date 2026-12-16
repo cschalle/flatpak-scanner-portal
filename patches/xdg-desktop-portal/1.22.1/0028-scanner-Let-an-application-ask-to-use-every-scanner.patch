@@ -1,0 +1,321 @@
+From 6788b6dd6f6bb2ba2841e0b8104da01929ffadfc Mon Sep 17 00:00:00 2001
+From: "Christian F.K. Schaller" <christian.schaller@gmail.com>
+Date: Wed, 16 Dec 2026 10:15:21 -0500
+Subject: [PATCH] scanner: Let an application ask to use every scanner
+
+An application with profiles for several scanners, such as NAPS2, cannot
+be built on picking them: a network scanner has no id that is the same on
+the next run, so its profile asks again at every start.
+
+SelectScanners takes all. The dialog is told, and it is the user who
+allows it, as with persist. Then ListScanners has every scanner of the
+host, ones added later included. A device whose type is other, such as a
+camera, is not one of them and is refused by OpenScanner, so that this is
+no way round the Camera portal. With persist the permission is kept as the
+entry all in the table scanner.
+
+It is tested with a stand-in helper and dialog and a real permission
+store, not with real scanners.
+---
+ data/org.freedesktop.impl.portal.Scanner.xml |  9 ++
+ data/org.freedesktop.portal.Scanner.xml      | 25 +++++-
+ src/scanner.c                                | 91 ++++++++++++++++++--
+ 3 files changed, 115 insertions(+), 10 deletions(-)
+
+diff --git a/data/org.freedesktop.impl.portal.Scanner.xml b/data/org.freedesktop.impl.portal.Scanner.xml
+index a28bf39..ea0bbe4 100644
+--- a/data/org.freedesktop.impl.portal.Scanner.xml
++++ b/data/org.freedesktop.impl.portal.Scanner.xml
+@@ -34,6 +34,15 @@
+ 
+           The ids chosen from @scanners. The frontend keeps the grant in memory.
+ 
++        * ``all`` (``b``)
++
++          Whether the user allowed every scanner, now and later, in place of
++          picking some. Only when @options has ``all`` set to true: the dialog
++          offers it beside the list, off to start with, and says that it takes in
++          network scanners and ones added later. @scanners of the results is
++          then ignored. A dialog that does not know of it leaves it out, and the
++          application gets what was picked.
++
+         * ``persist`` (``b``)
+ 
+           Whether the user agreed to let the portal remember the choice. Only
+diff --git a/data/org.freedesktop.portal.Scanner.xml b/data/org.freedesktop.portal.Scanner.xml
+index 1a5f7ca..8b61609 100644
+--- a/data/org.freedesktop.portal.Scanner.xml
++++ b/data/org.freedesktop.portal.Scanner.xml
+@@ -83,6 +83,20 @@
+           the application must ask again for it. The user may decline, and
+           a desktop whose dialog does not offer it never remembers.
+ 
++        * ``all`` (``b``)
++
++          Whether the application asks to use every scanner, such as one with
++          profiles for scanners in different places. Defaults to no. The dialog
++          then offers this to the user beside picking scanners, and picking
++          stays the default. If the user allows it, ListScanners() returns
++          every scanner the host has, including network scanners and ones
++          added later, whatever ``required_capabilities`` and
++          ``any_capabilities`` say. A device that is not a scanner, with
++          ``type`` ``other``, such as a camera, is not part of this. With
++          ``persist`` the permission is remembered, under the id ``all``, and
++          it then covers scanners whose ``persistent`` is false too. Ask for
++          this only if the application cannot work with picked scanners.
++
+         * ``accept_label`` (``s``)
+ 
+           Label for the accept button. Mnemonic underlines are allowed.
+@@ -124,7 +138,13 @@
+ 
+           Whether at least one of the scanners will be remembered. False if
+           the application did not ask, the user did not agree, or none of them
+-          is ``persistent``.
++          is ``persistent``. With ``all``, whether that permission will be.
++
++        * ``all`` (``b``)
++
++          Whether the user allowed every scanner. Then ``scanners`` has those
++          found while the dialog was open, which may be none; use
++          ListScanners() for the whole list.
+     -->
+     <method name="SelectScanners">
+       <arg type="s" name="parent_window" direction="in"/>
+@@ -140,7 +160,8 @@
+         @scanners: Array of scanner id and information vardict
+ 
+         Lists the scanners this application has been granted access to and
+-        that are currently available. The scanner id is opaque: do not construct
++        that are currently available: the ones the user picked, or every
++        scanner if the user allowed that with ``all``. The scanner id is opaque: do not construct
+         ids, and keep one for the next run only if ``persistent`` is true.
+ 
+         A physical scanner is listed once, however many drivers find it, as
+diff --git a/src/scanner.c b/src/scanner.c
+index 169957e..5d71cb8 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -116,9 +116,14 @@ scanner_grants_from_app_info (XdpAppInfo *app_info)
+  * `flatpak permission-remove scanner ID APP`. */
+ #define SCANNER_PERMISSION_TABLE "scanner"
+ 
++/* The entry that stands for every scanner, in the grants of a run and in the permission store, for
++ * an application the user allowed to use them all. No scanner has this id: theirs begin "sane-". */
++#define SCANNER_ALL_ID "all"
++
+ /* Whether an application may use a scanner: the user chose it in this run, or in an earlier one and
+  * let the portal remember it. A host application has no id of its own, so nothing is kept for it
+- * and the scanner of one is not another's. The caller holds the mutex. */
++ * and the scanner of one is not another's. With SCANNER_ALL_ID, whether the user allowed every
++ * scanner. The caller holds the mutex. */
+ static gboolean
+ scanner_is_granted (XdpAppInfo *app_info,
+                     const char *scanner_id)
+@@ -1332,6 +1337,18 @@ scanner_device_to_variant (ScannerDevice *device)
+   return g_variant_new ("(s@a{sv})", device->id, device->info);
+ }
+ 
++/* Whether a device is one of "every scanner". One that is not a scanner, such as a camera, which
++ * has a portal of its own, is used only if the user picked it from the list. */
++static gboolean
++scanner_info_is_scanner (GVariant *info)
++{
++  const char *type = NULL;
++
++  g_variant_lookup (info, "type", "&s", &type);
++
++  return g_strcmp0 (type, "other") != 0;
++}
++
+ /* ---- ListScanners ---- */
+ 
+ static gboolean
+@@ -1347,6 +1364,7 @@ handle_list_scanners (XdpDbusScanner         *object,
+   GVariantBuilder scanners_builder;
+   GHashTable *grants;
+   gboolean has_grants;
++  gboolean all;
+ 
+   g_debug ("[scanner] Handling ListScanners");
+ 
+@@ -1386,11 +1404,13 @@ handle_list_scanners (XdpDbusScanner         *object,
+   grants = scanner_grants_from_app_info (app_info);
+   g_debug ("[scanner] ListScanners for '%s': %u grant(s), %u scanner(s) on the host",
+            xdp_app_info_get_id (app_info), g_hash_table_size (grants), devices->len);
++  all = scanner_is_granted (app_info, SCANNER_ALL_ID);
+   for (guint i = 0; i < devices->len; i++)
+     {
+       ScannerDevice *device = g_ptr_array_index (devices, i);
+ 
+-      if (scanner_is_granted (app_info, device->id))
++      if ((all && scanner_info_is_scanner (device->info)) ||
++          scanner_is_granted (app_info, device->id))
+         g_variant_builder_add_value (&scanners_builder, scanner_device_to_variant (device));
+     }
+   g_mutex_unlock (&self->mutex);
+@@ -1408,6 +1428,7 @@ typedef struct
+   XdpScanner *scanner;
+   gboolean multiple;
+   gboolean persist;       /* the application asked for the choice to be remembered */
++  gboolean all;           /* the application asked to use every scanner */
+   GHashTable *candidates; /* id → GVariant (s, a{sv}) */
+   GStrv required;         /* the capabilities asked for: a scanner has all of them */
+   GStrv any;              /* the capabilities asked for: a scanner has at least one of them */
+@@ -1460,6 +1481,7 @@ select_scanners_cb (GObject      *source_object,
+   guint response = XDG_DESKTOP_PORTAL_RESPONSE_OTHER;
+   g_autoptr(GPtrArray) to_remember = g_ptr_array_new_with_free_func (g_free);
+   gboolean remember = FALSE;
++  gboolean all = FALSE;
+   guint n_chosen = 0;
+ 
+   REQUEST_AUTOLOCK (request);
+@@ -1486,7 +1508,12 @@ select_scanners_cb (GObject      *source_object,
+   if (response != XDG_DESKTOP_PORTAL_RESPONSE_SUCCESS)
+     goto out;
+ 
+-  if (!g_variant_lookup (results, "scanners", "^a&s", &ids))
++  /* As with persist, the user is asked only if the application asked, and it is the dialog that
++   * says whether the user agreed to every scanner */
++  if (data->all)
++    g_variant_lookup (results, "all", "b", &all);
++
++  if (!g_variant_lookup (results, "scanners", "^a&s", &ids) && !all)
+     {
+       response = XDG_DESKTOP_PORTAL_RESPONSE_OTHER;
+       goto out;
+@@ -1501,9 +1528,38 @@ select_scanners_cb (GObject      *source_object,
+   g_mutex_lock (&self->mutex);
+   grants = scanner_grants_from_app_info (request->app_info);
+ 
++  if (all)
++    {
++      GHashTableIter iter;
++      const char *id;
++      GVariant *candidate;
++
++      g_hash_table_add (grants, g_strdup (SCANNER_ALL_ID));
++      if (remember)
++        g_ptr_array_add (to_remember, g_strdup (SCANNER_ALL_ID));
++
++      /* The answer has the scanners found so far. ListScanners has the ones found later too. */
++      g_hash_table_iter_init (&iter, data->candidates);
++      while (g_hash_table_iter_next (&iter, (gpointer *) &id, (gpointer *) &candidate))
++        {
++          g_autoptr(GVariant) info = g_variant_get_child_value (candidate, 1);
++          g_autoptr(GVariant) merged = NULL;
++
++          if (!scanner_info_is_scanner (info))
++            continue;
++
++          merged = scanner_cached_info (self, id);
++          if (merged != NULL)
++            g_variant_builder_add (&chosen_builder, "(s@a{sv})", id, merged);
++          else
++            g_variant_builder_add_value (&chosen_builder, candidate);
++          n_chosen++;
++        }
++    }
++
+   /* Only scanners the application was offered can be granted, and one if it asked for one. The
+    * backend is trusted to draw the dialog, not to widen what the application may use. */
+-  for (size_t i = 0; ids[i] != NULL; i++)
++  for (size_t i = 0; !all && ids[i] != NULL; i++)
+     {
+       GVariant *candidate = g_hash_table_lookup (data->candidates, ids[i]);
+ 
+@@ -1534,15 +1590,15 @@ select_scanners_cb (GObject      *source_object,
+       }
+       n_chosen++;
+     }
+-  g_debug ("[scanner] Granted %u scanner(s) to '%s' (%u in all)", n_chosen,
+-           xdp_app_info_get_id (request->app_info), g_hash_table_size (grants));
++  g_debug ("[scanner] Granted %s%u scanner(s) to '%s' (%u grant(s))", all ? "every scanner, now " : "",
++           n_chosen, xdp_app_info_get_id (request->app_info), g_hash_table_size (grants));
+   g_mutex_unlock (&self->mutex);
+ 
+   for (guint i = 0; i < to_remember->len; i++)
+     xdp_set_permission_sync (request->app_info, SCANNER_PERMISSION_TABLE,
+                              g_ptr_array_index (to_remember, i), XDP_PERMISSION_YES);
+ 
+-  if (n_chosen == 0)
++  if (n_chosen == 0 && !all)
+     response = XDG_DESKTOP_PORTAL_RESPONSE_OTHER;
+ 
+ out:
+@@ -1553,6 +1609,7 @@ out:
+       /* Whether at least one of them will be there the next time the application asks */
+       g_variant_builder_add (&results_builder, "{sv}", "persist",
+                              g_variant_new_boolean (to_remember->len > 0));
++      g_variant_builder_add (&results_builder, "{sv}", "all", g_variant_new_boolean (all));
+     }
+   else
+     g_variant_builder_clear (&chosen_builder);
+@@ -1831,12 +1888,14 @@ handle_select_scanners (XdpDbusScanner         *object,
+   GVariant *offered;
+   gboolean multiple = FALSE;
+   gboolean persist = FALSE;
++  gboolean all = FALSE;
+   gboolean searching = FALSE;
+ 
+   static const XdpOptionKey scanner_select_options[] = {
+     { "modal", G_VARIANT_TYPE_BOOLEAN, NULL },
+     { "multiple", G_VARIANT_TYPE_BOOLEAN, NULL },
+     { "persist", G_VARIANT_TYPE_BOOLEAN, NULL },
++    { "all", G_VARIANT_TYPE_BOOLEAN, NULL },
+     { "accept_label", G_VARIANT_TYPE_STRING, NULL },
+     { "title", G_VARIANT_TYPE_STRING, NULL },
+     { "required_capabilities", G_VARIANT_TYPE_STRING_ARRAY, validate_required_capabilities },
+@@ -1862,6 +1921,7 @@ handle_select_scanners (XdpDbusScanner         *object,
+ 
+   g_variant_lookup (filtered_options, "multiple", "b", &multiple);
+   g_variant_lookup (filtered_options, "persist", "b", &persist);
++  g_variant_lookup (filtered_options, "all", "b", &all);
+   /* Nothing is kept for an application with no id, so the dialog is not told it may be */
+   if (persist && *xdp_app_info_get_id (request->app_info) == '\0')
+     {
+@@ -1881,6 +1941,7 @@ handle_select_scanners (XdpDbusScanner         *object,
+   data->scanner = g_object_ref (self);
+   data->multiple = multiple;
+   data->persist = persist;
++  data->all = all;
+   data->required = g_strdupv ((char **) required);
+   data->any = g_strdupv ((char **) any);
+   data->cancellable = g_cancellable_new ();
+@@ -2438,6 +2499,8 @@ open_scanner_run (XdpScanner      *self,
+   g_autoptr(GError) error = NULL;
+   ScannerDevice *device = NULL;
+ 
++  gboolean picked;
++
+   /* Where the scanner is now, since a USB scanner that was unplugged and plugged in again has a
+    * new SANE name */
+   for (guint attempt = 0; attempt < 2 && device == NULL; attempt++)
+@@ -2466,6 +2529,17 @@ open_scanner_run (XdpScanner      *self,
+       return;
+     }
+ 
++  /* A grant of every scanner does not reach a device that is not one */
++  g_mutex_lock (&self->mutex);
++  picked = scanner_is_granted (app_info, scanner_id);
++  g_mutex_unlock (&self->mutex);
++  if (!picked && !scanner_info_is_scanner (device->info))
++    {
++      open_scanner_respond (request, XDG_DESKTOP_PORTAL_RESPONSE_OTHER,
++                            open_scanner_failure ("access-denied", "The application may not use this device"));
++      return;
++    }
++
+   session = xdp_scanner_session_new (self, connection, sender, app_info, scanner_id, token, &error);
+   if (session == NULL)
+     {
+@@ -2614,7 +2688,8 @@ handle_open_scanner (XdpDbusScanner         *object,
+   token_copy = g_strdup (token != NULL ? token : "t");
+ 
+   g_mutex_lock (&self->mutex);
+-  granted = scanner_is_granted (app_info, scanner_id);
++  granted = scanner_is_granted (app_info, scanner_id) ||
++            scanner_is_granted (app_info, SCANNER_ALL_ID);
+   g_mutex_unlock (&self->mutex);
+ 
+   if (!granted)
